@@ -31,6 +31,7 @@ export default {
         "/geowatch-v30.js",
         "/geowatch-v31.js",
         "/geowatch-v32.js",
+        "/geowatch-v33.js",
       ].includes(url.pathname)
         ? "/app.js"
         : url.pathname;
@@ -70,7 +71,7 @@ export default {
         },
       );
     }
-    if (path === "/api/plants-br" || path === "/api/plants-us")
+    if (path === "/api/plants-br" || path === "/api/plants-us" || path === "/api/turbines-us")
       return plantSnapshot(path.slice(5));
     let key = path.split("/").pop();
     if (

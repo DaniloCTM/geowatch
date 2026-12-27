@@ -89,10 +89,10 @@ export function buildDirectory() {
   add(
     "/power-plants",
     "Power plants in Brazil and the United States",
-    "Compare Brazilian generation sites with US thermal power plants. Find installed capacity, operators and generation records on the map.",
+    "Compare Brazilian generation sites with US wind and thermal power plants. Find installed capacity, operators and generation records on the map.",
     list("Power plant directories", maps("/power-plants")) +
       para(
-        "Brazil’s registry includes hydro, wind, solar, thermal and nuclear sites. The US map covers thermal generation including gas, coal and nuclear. Brazilian hourly output is in MW and US monthly energy is in MWh.",
+        "Brazil’s registry includes hydro, wind, solar, thermal and nuclear sites. The US map covers wind, gas, coal, nuclear and other thermal generation. Brazilian hourly output is in MW and US monthly energy is in MWh.",
       ),
     { view: "plants" },
   );
@@ -323,7 +323,7 @@ export function buildDirectory() {
       cTitle(plantTitle),
       t(
         `Localize ${num(totals(d.states))} usinas elétricas no Brasil. Compare potência instalada, fonte de energia e histórico de geração quando disponível.`,
-        `Explore ${num(totals(d.states))} US thermal power plants. Compare gas, coal, nuclear and other thermal sites by capacity and view monthly generation where reported.`,
+        `Explore ${num(totals(d.states))} US wind and thermal plant records. Compare wind, gas, coal and nuclear sites by capacity and view monthly generation where reported.`,
       ),
       para(sources) +
         kindLinks +
@@ -342,9 +342,13 @@ export function buildDirectory() {
         cTitle(name),
         t(
           `${name} no Brasil. Consulte a localização das ${num(row.count)} unidades cadastradas e compare a potência instalada de cada uma no mapa.`,
+          kind === "wind" ? `Explore ${num(row.count)} US wind farms and zoom in to individual wind turbines. Compare installed capacity, turbine models and monthly generation.` :
           `Explore ${num(row.count)} US sites in the ${name.toLowerCase()} category. Compare their capacity, operating history and location by state.`,
         ),
         para(sources + " · " + num(row.mw) + " MW") +
+          (region === "usa" && kind === "wind"
+            ? para("Zoom in to explore " + num(d.turbines) + " onshore and offshore turbine records from the US Wind Turbine Database (" + d.windDate + "). Select a turbine to see its model, hub height and rotor diameter where available. Monthly energy is reported for the wind farm. Hollow circles mark uncertain locations.")
+            : "") +
           list(
             t("Maiores usinas com perfil", "Largest plants with profiles"),
             sites.slice(0, 12).map(plantLink),
@@ -365,7 +369,7 @@ export function buildDirectory() {
         cTitle(title),
         t(
           `Explore ${num(row.count)} usinas em ${name}, Brasil, com ${num(row.mw)} MW de potência instalada no cadastro da ANEEL. Abra os perfis e confira os municípios.`,
-          `Find ${num(row.count)} thermal power plants in ${name}, USA, with ${num(row.mw)} MW of registered capacity. Explore locations, operators and available generation records.`,
+          `Find ${num(row.count)} wind and thermal plant records in ${name}, USA, with ${num(row.mw)} MW of registered capacity. Explore locations, operators and available generation records.`,
         ),
         para(sources) +
           list(
@@ -384,7 +388,9 @@ export function buildDirectory() {
         mw = num(r.mw) + " MW";
       const category = c.kinds[r.kind],
         location = r.place + ", " + r.state;
+      const rawId = r.id.replace(/^w/, "");
       const fuel = {
+        wind: "wind",
         gas: "natural gas",
         coal: "coal",
         thermal: "thermal",
@@ -397,7 +403,7 @@ export function buildDirectory() {
         thermal: "termelétrica",
         nuclear: "nuclear",
       }[r.kind];
-      const plantName = /power plant/i.test(r.name)
+      const plantName = r.kind === "wind" ? r.name + " · Wind" : /power plant/i.test(r.name)
         ? r.name
         : r.name + " power plant";
       const title = t(
@@ -409,12 +415,15 @@ export function buildDirectory() {
         [t("Localização", "County or equivalent"), place],
         [t("Potência instalada", "Installed capacity"), mw],
         [t("Ano de início", "First operating year"), r.year],
-        [t("Código ANEEL", "EIA plant ID"), r.id],
+        [t("Código ANEEL", "EIA plant ID"), rawId],
         [t("Coordenadas", "Coordinates"), r.lat + "°, " + r.lng + "°"],
       ];
       if (r.operator) detail.push(["Operator", r.operator]);
       if (r.group) detail.push(["Geração do conjunto", r.group]);
-      const rows = (r.history || []).flatMap((v, i) =>
+      if (r.turbineCount) detail.push(["Verified turbine locations · " + d.windDate, num(r.turbineCount)]);
+      const rows = r.previous && !r.history
+        ? r.previous.flatMap((v, i) => Number.isFinite(v) ? [[d.windTimes[i], num(v) + " MWh"]] : [])
+        : (r.history || []).flatMap((v, i) =>
         Number.isFinite(v) ? [[d.times[i], num(v) + t(" MW", " MWh")]] : [],
       );
       const history = rows.length
@@ -434,7 +443,7 @@ export function buildDirectory() {
         cTitle(title),
         t(
           `Veja a usina ${energy} ${r.name} em ${location}, Brasil. Confira a localização e a potência instalada de ${mw} no cadastro da ANEEL (${r.id}).`,
-          `Locate ${r.name} in ${state}, USA. This ${mw} ${fuel} plant is listed under EIA ID ${r.id}. ${rows.length ? "Compare monthly output and nearby plants." : "See its operator and nearby plants."}`,
+          `Locate ${r.name} in ${state}, USA. This ${mw} ${fuel} plant is listed under EIA ID ${rawId}. ${rows.length ? "Compare monthly output and nearby plants." : "See its operator and nearby plants."}`,
         ),
         fact(detail) +
           para(sources) +

@@ -30,6 +30,7 @@ jobs:
           done
           cd observations
           git add -- br.json us.json
+          if [ -f us-wind.json ]; then git add -- us-wind.json; fi
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Update generation and demand observations"
             git push origin HEAD:observations

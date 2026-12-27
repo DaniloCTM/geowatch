@@ -13,6 +13,7 @@ from urllib.parse import urljoin
 
 import openpyxl
 from plant_status import add_status
+from wind import plant_key, attach_turbines, build_turbines
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", type=Path, required=True)
@@ -160,18 +161,44 @@ def eia(page, pattern, name):
     raise ValueError(page)
 
 
+def generation_series(archive, units, wind_only=False):
+    with zipfile.ZipFile(archive) as data:
+        file = next(n for n in data.namelist() if "Schedules_2_3_4_5" in n and n.endswith(".xlsx"))
+        match = re.search(r"_M_(\d+)_(\d{4})_", file)
+        count, year = (int(match[1]), match[2]) if match else (12, re.search(r"20\d\d", file)[0])
+        sheet = openpyxl.load_workbook(io.BytesIO(data.read(file)), read_only=True,
+                                       data_only=True).worksheets[0]
+    times = [f"{year}-{m+1:02}" for m in range(count)]
+    history = {}
+    for r in sheet.iter_rows(min_row=7, values_only=True):
+        key = plant_key(r[0], r[13])
+        if key not in units or (wind_only and not key.startswith("w")):
+            continue
+        if key.startswith("w"):
+            if r[14] != "WND":
+                continue
+        elif r[13] not in units[key]:
+            continue
+        for i, raw in enumerate(r[79:79+count]):
+            value = number(raw)
+            if value is not None:
+                series = history.setdefault(key, [None] * count)
+                series[i] = round((series[i] or 0) + value, 2)
+    return times, history
+
+
 def usa():
     plants, units = {}, defaultdict(set)
     book = eia("eia860m", r'href="(/electricity/data/eia860m/(?:archive/)?xls/\w+_generator\d+.xlsx)"', "us.xlsx")
     sheet = openpyxl.load_workbook(book, read_only=True, data_only=True).worksheets[0]
     date = datetime.strptime(sheet["A1"].value.strip().split("as of ")[1], "%B %Y").strftime("%Y-%m")
     for r in sheet.iter_rows(min_row=4, values_only=True):
-        if len(r) < 37 or r[17] not in {"ST", "CT", "IC", "CA", "CS", "GT", "CC", "CE", "BT", "FC"}:
+        if len(r) < 37 or r[17] not in {"ST", "CT", "IC", "CA", "CS", "GT", "CC", "CE", "BT", "FC", "WT", "WS"}:
             continue
         if not (number(r[35]) and number(r[36]) and number(r[12])):
             continue
-        key = str(int(r[2]))
-        kind = {"NG": "gas", "NUC": "nuclear", "BIT": "coal", "SUB": "coal",
+        key = plant_key(int(r[2]), r[17])
+        kind = "wind" if key.startswith("w") else {"NG": "gas", "NUC": "nuclear", "BIT": "coal", "SUB": "coal",
                 "LIG": "coal", "WC": "coal", "RC": "coal"}.get(r[16], "thermal")
         row = plants.setdefault(key, [key, r[3], kind, r[6], r[7], 0, r[35], r[36],
                                       r[19], str(r[8]).strip(), key, None, r[1]])
@@ -182,23 +209,20 @@ def usa():
             row[8] = r[19]
         units[key].add(r[17])
     archive = eia("eia923", r'href="(xls/f923_\d{4}.zip)"', "us.zip")
-    with zipfile.ZipFile(archive) as data:
-        file = next(n for n in data.namelist() if "Schedules_2_3_4_5" in n and n.endswith(".xlsx"))
-        match = re.search(r"_M_(\d+)_(\d{4})_", file)
-        count, year = (int(match[1]), match[2]) if match else (12, re.search(r"20\d\d", file)[0])
-        sheet = openpyxl.load_workbook(io.BytesIO(data.read(file)), read_only=True,
-                                       data_only=True).worksheets[0]
-    times = [f"{year}-{m+1:02}" for m in range(count)]
-    history = {}
-    for r in sheet.iter_rows(min_row=7, values_only=True):
-        key = str(r[0])
-        if key not in plants or r[13] not in units[key]:
-            continue
-        for i, raw in enumerate(r[79:79+count]):
-            value = number(raw)
-            if value is not None:
-                series = history.setdefault(key, [None] * count)
-                series[i] = round((series[i] or 0) + value, 2)
+    times, history = generation_series(archive, units)
+    # Smaller wind farms often appear only in the completed annual survey.
+    # Preserve the dates of these readings separately from the monthly release.
+    previous_year = int(times[0][:4]) - 1
+    try:
+        prior = eia("eia923", rf'href="((?:archive/)?xls/f923_{previous_year}.zip)"', "us-prev.zip")
+        previous, annual = generation_series(prior, units, wind_only=True)
+        if previous[-1] != f"{previous_year}-12" or len(annual) < 1000:
+            raise ValueError("Incomplete annual wind data")
+        wind_archive = dict(times=previous, history=annual)
+    except (OSError, ValueError, StopIteration, zipfile.BadZipFile, subprocess.CalledProcessError):
+        print("Previous EIA wind survey unavailable")
+        prior_data = json.loads(target.read_bytes()).get("windArchive") if target.exists() else None
+        wind_archive = prior_data if prior_data and prior_data["times"][-1] == f"{previous_year}-12" else None
     demand = {}
     api = ("https://api.eia.gov/v2/electricity/rto/region-data/data/?api_key=DEMO_KEY&frequency=hourly"
            "&data%5B0%5D=value&facets%5Btype%5D%5B%5D=D&sort%5B0%5D%5Bcolumn%5D=period"
@@ -209,7 +233,7 @@ def usa():
                 demand.setdefault(r["respondent"], [r["period"], r["respondent-name"], number(r["value"])])
     except (subprocess.CalledProcessError, KeyError, ValueError):
         print("Regional load unavailable")
-    return dict(asof=date, rows=list(plants.values()), history=history, times=times,
+    return dict(asof=date, rows=list(plants.values()), history=history, times=times, windArchive=wind_archive,
                 demand=demand, labels={}, events=[])
 
 
@@ -219,6 +243,21 @@ if args.offline and target.exists():
 else:
     result = usa() if args.country == "us" else brazil()
 result["country"] = args.country.upper()
+wind_failed = False
+if args.country == "us":
+    wind_target = args.output / "us-wind.json"
+    try:
+        points = build_turbines(fetch, wind_target)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, csv.Error, StopIteration, zipfile.BadZipFile,
+            subprocess.CalledProcessError) as error:
+        print("USWTDB refresh failed. Retaining last good points.", type(error).__name__)
+        wind_failed = True
+        points = json.loads(wind_target.read_bytes()) if wind_target.exists() else None
+    if points:
+        attach_turbines(result, points)
+    wind_ids = {row[0] for row in result["rows"] if row[2] == "wind"}
+    if len(wind_ids) < 1200 or not wind_ids.intersection(result["history"]):
+        raise ValueError("Incomplete EIA wind inventory or generation history")
 add_status(result, fetch, ons, ceg, number)
 result["rows"].sort(key=lambda r: -r[5])
 print(result["asof"], result["times"][-1], len(result["rows"]), len(result["history"]))
@@ -226,6 +265,11 @@ if len(result["rows"]) < 2000 or len(result["history"]) < 100:
     raise ValueError("Incomplete data")
 if target.exists():
     old = json.loads(target.read_bytes())
+    if args.country == "us":
+        for wind in (True, False):
+            size = lambda d: sum((r[2] == "wind") == wind for r in d["rows"])
+            if size(result) < .9 * size(old):
+                raise ValueError("Unexpected loss of wind or thermal facilities")
     if len(result["rows"]) < 0.9 * len(old["rows"]):
         raise ValueError("Unexpected loss of facilities. Check the registry format.")
     if not result["demand"]:
@@ -242,3 +286,6 @@ payload = json.dumps(result, sort_keys=True, ensure_ascii=False, allow_nan=False
 staging = target.with_suffix(".tmp")
 staging.write_text(payload)
 staging.replace(target)
+
+if wind_failed:
+    raise SystemExit("USWTDB needs attention. EIA data was refreshed independently.")

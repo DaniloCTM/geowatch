@@ -2814,3 +2814,13 @@ dialog button.secondary {
   #guideContent ul:has(li:nth-child(18)) { columns: 1; }
   #mapGuide { padding-inline: 20px; }
 }
+#seeTurbines {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0 4px;
+}
+#windHint { display: block; margin: 6px 0; }
+.plant-mode main p#windHint { color: #155e66; }
+.turbine-pin .sculpt { filter: drop-shadow(0 1px 2px #122234cc) drop-shadow(0 0 2px #fff); }
+#windParent { height: auto; min-height: 44px; padding: 10px 14px; }

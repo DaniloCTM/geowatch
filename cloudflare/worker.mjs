@@ -128,7 +128,7 @@ export default {
         { headers: { "cache-control": "private,no-store" } },
       );
     try {
-      if (id === "plants-br" || id === "plants-us")
+      if (id === "plants-br" || id === "plants-us" || id === "turbines-us")
         return await plantSnapshot(id);
       if (id === "report") return await report(env, url.searchParams.get("q"));
       if (id === "history" || id === "ushistory") {

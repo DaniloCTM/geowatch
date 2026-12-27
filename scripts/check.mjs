@@ -5844,7 +5844,7 @@ test("every plant type ships a 36-frame transparent sprite", async () => {
     assert.ok(bytes[20] & 16);
   }
 });
-test("plant lookups are limited to the two public country files", async () => {
+test("plant lookups reject unsupported countries", async () => {
   const { plantSnapshot } = await import("../worker/cloud.mjs");
   assert.equal((await plantSnapshot("plants-elsewhere")).status, 404);
   assert.equal((await request("api/plants-de")).status, 404);
@@ -7690,4 +7690,22 @@ test("swell phase follows the forecast offshore, bends toward the coast and leav
     [0, 1, 3],
   );
   assert.ok(draw([spot(0, [0, 1, 8, null]), spot(600, [0, 1, null, 90])]).sea.every((v) => !v));
+});
+
+test("US wind profiles keep EIA IDs, annual dates and verified counts distinct", async () => {
+  const { us, br } = JSON.parse(await fs.readFile("scripts/search/plants.json", "utf8"));
+  const wind = us.sites.filter((r) => r.kind === "wind");
+  assert.equal(wind.length, us.kinds.wind.count);
+  assert.ok(wind.length >= 1200 && us.turbines >= 70000);
+  assert.ok(us.windTimes.at(-1) < us.times[0]);
+  assert.ok(wind.some((r) => r.previous && !r.history));
+  assert.ok(wind.some((r) => r.history && r.turbineCount));
+  assert.ok(wind.reduce((n, r) => n + (r.turbineCount || 0), 0) <= us.turbines);
+  for (const r of wind) {
+    assert.match(r.id, /^w\d+$/);
+    if (r.previous) assert.equal(r.previous.length, us.windTimes.length);
+    if (r.history) assert.equal(r.history.length, us.times.length);
+  }
+  assert.ok(br.sites.every((r) => !r.id.startsWith("w")));
+  assert.equal((await request("api/turbines-br")).status, 404);
 });

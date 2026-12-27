@@ -475,16 +475,18 @@
   async function loadPlants(refreshRegistry = false) {
     if (plantPending) return;
     plantPending = true;
+    if (refreshRegistry) windFailed = false;
     plantError = false;
     if (plantMode) main();
     try {
       const d = await get(
-        "/api/plants-" + country.toLowerCase() + "?schema=2",
+        "/api/plants-" + country.toLowerCase() + (us ? "?schema=3" : "?schema=2"),
         refreshRegistry ? "reload" : "default",
       );
       if (d.country !== country || !Array.isArray(d.rows) || !d.times?.length)
         throw Error("registry");
       indexPlantReports(d);
+      if (us && d.wind?.date !== plants?.wind?.date) turbines = null;
       plants = d;
       lastPlantCheck = Date.now();
       if (plantMode && initialPlant) {
@@ -544,12 +546,15 @@
     document.body.classList.remove("expanded");
     document.body.classList.add("detail");
     $("#main").scrollTop = 0;
-    map.setView([r[6], r[7]], Math.max(10, map.getZoom()), { animate: false });
+    const farm = us && plants.wind?.farms[r[0]];
+    if (farm) map.setView(farm.slice(1), 13.6, { animate: false });
+    else map.setView([r[6], r[7]], Math.max(10, map.getZoom()), { animate: false });
     main();
     draw();
   }
   function plantSearch(s) {
     const found = (plants?.rows || [])
+      .filter(r => !plantType || r[2] === plantType)
       .filter((r) =>
         fold([r[1], r[4], r[3], r[0], r[12]].join(" ")).includes(s),
       )
@@ -579,14 +584,118 @@
       (b, i) => (b.onclick = () => openPlant(found[i])),
     );
   }
+  // Load the detailed inventory only at turbine scale. One-degree cells avoid
+  // projecting the national inventory on each pan.
+  let turbines, windLoading = false, windFailed = false;
+  function windHint(uncertain = false) {
+    const hint = $("#windHint");
+    if (!hint) return;
+    hint.textContent = windFailed
+      ? t("Turbinas indisponíveis. Atualize para tentar de novo.", "Turbines unavailable. Refresh to retry.")
+      : windLoading
+      ? t("Carregando turbinas…", "Loading turbines…")
+      : map.getZoom() < 11
+      ? t("Aproxime para ver cada turbina.", "Zoom in to see individual turbines.")
+      : uncertain ? t("Círculos vazados indicam posições incertas.", "Hollow circles mark uncertain locations.")
+      : t("Selecione uma turbina para ver os detalhes.", "Select a turbine for details.");
+  }
+  async function loadTurbines() {
+    if (turbines || windLoading || windFailed) return;
+    windLoading = true;
+    windHint();
+    try {
+      const file = await get("/api/turbines-us?date=" + encodeURIComponent(plants.wind.date));
+      if (!file.cells || !file.specs?.length || !file.date) throw Error();
+      turbines = file;
+    } catch {
+      windFailed = true;
+    } finally {
+      windLoading = false;
+      if (plantMode) draw();
+    }
+  }
+  function turbineDetail(point, spec) {
+    const [lat, lon, id, , quality, confidence] = point;
+    const [project, code, state, county, maker, model, kw, hub, rotor, year, offshore] = spec;
+    const farm = code && plants.rows.find(r => r[0] === "w" + code);
+    const stat = (label, value) => value
+      ? '<div class="plant-stat"><span>' + label + "</span><b>" + esc(value) + "</b></div>" : "";
+    const place = [county, state].filter(x => x && x !== "NA").join(", ");
+    dialog(t("Turbina ", "Turbine ") + id,
+      "<h3>" + esc(project) + "</h3><p>" + esc([place, year, offshore ? t("No mar", "Offshore") : ""].filter(Boolean).join(" · ")) + "</p>" +
+      (quality !== 3 ? "<p>" + t("Posição incerta. A imagem não confirma a turbina completa.", "Uncertain location. Imagery does not confirm a complete turbine.") + "</p>" : "") +
+      stat(t("Fabricante", "Manufacturer"), maker) +
+      stat(t("Modelo", "Model"), model) +
+      stat(t("Potência nominal", "Rated power"), kw && num(kw) + " kW") +
+      stat(t("Altura do eixo", "Hub height"), hub && num(hub) + " m") +
+      stat(t("Diâmetro do rotor", "Rotor diameter"), rotor && num(rotor) + " m") +
+      stat(t("Coordenadas", "Coordinates"), lat + "°, " + lon + "°") +
+      (confidence !== 3 ? "<p>" + t("Dados técnicos incompletos ou incertos.", "Technical details are incomplete or uncertain.") + "</p>" : "") +
+      "<p>" + ext("https://energy.usgs.gov/uswtdb/data/", "USWTDB") + " · " + esc(turbines.date) + "</p>" +
+      (farm ? '<button id="windParent" class="primary">' + t("Ver usina", "View wind farm") + " · " + esc(farm[1]) + "</button>"
+        : "<p>" + t("Sem vínculo com uma usina no cadastro da EIA.", "No matching wind farm in the EIA inventory.") + "</p>"));
+    if (farm) $("#windParent").onclick = () => {
+      $("#dialog").close();
+      openPlant(farm);
+    };
+  }
+  function drawTurbines(extent, z) {
+    windHint();
+    if (z < 11 || !plants.wind) return false;
+    if (!turbines) {
+      loadTurbines();
+      return false;
+    }
+    const icons = [], size = z >= 15 ? 44 : 33;
+    let uncertain = false;
+    const ids = new Set();
+    for (let y = Math.floor(extent.getSouth()); y <= extent.getNorth(); y++) {
+      for (let x = Math.floor(extent.getWest()); x <= extent.getEast(); x++) {
+        for (const point of turbines.cells[y + "," + x] || []) {
+          const [lat, lon, id, index, quality] = point, pos = [lat, lon];
+          if (!extent.contains(pos)) continue;
+          const spec = turbines.specs[index];
+          if (plantState && spec[2] !== plantState && plant?.[0] !== "w" + spec[1]) continue;
+          const linked = "w" + spec[1], selected = linked === plant?.[0];
+          if (quality === 3) ids.add(linked);
+          else uncertain = true;
+          const p = map.latLngToContainerPoint(pos);
+          const label = [spec[0], t("Turbina ", "Turbine ") + id, spec[6] && num(spec[6]) + " kW"].filter(Boolean).join(" · ");
+          let marker;
+          if (quality === 3 && z >= 13 && icons.length < 120 && icons.every(o => o.distanceTo(p) >= size * 0.78)) {
+            icons.push(p);
+            marker = L.marker(pos, {
+              icon: L.divIcon({
+                className: "plant-pin turbine-pin",
+                iconSize: [size, size], iconAnchor: [size / 2, size * 0.88],
+                html: sculpture("wind", id % 1800),
+              }),
+              riseOnHover: true,
+            }).addTo(markers);
+            marker.getElement()?.setAttribute("aria-label", label);
+          } else {
+            marker = L.circleMarker(pos, {
+              radius: z < 12 ? 4 : 6, color: "#fff", weight: 1.6,
+              fillColor: selected ? "#008b95" : "#254ddc", fillOpacity: quality === 3 ? 1 : 0,
+            }).addTo(markers);
+          }
+          marker.bindTooltip(esc(label)).on("click", () => turbineDetail(point, spec));
+        }
+      }
+    }
+    windHint(uncertain);
+    return ids;
+  }
   function drawPlants(extent, size, used, dots, z) {
     clearTimeout(gaugeDelay);
     $("#hydroCredit")?.remove();
     if (!plants) return;
+    const visibleWind = us && (!plantType || plantType === "wind") && drawTurbines(extent, z);
     const px = mobile() ? 41 : 49,
       gap = z > 7 ? px + 6 : px + 17;
     const dotCells = new Set();
     function place(r, reserve = false) {
+      if (visibleWind && visibleWind.has(r[0])) return;
       if (plantState && r[3] !== plantState) return;
       if (plantType && r[2] !== plantType) return;
       const pos = [r[6], r[7]];
@@ -638,7 +747,7 @@
           icon: L.divIcon({
             className: "plant-pin" + (active ? " chosen" : ""),
             iconSize: [s, s],
-            html: plantIcon(r, s, Number(r[0]) % 1600),
+            html: plantIcon(r, s, Number(r[0].replace(/^w/, "")) % 1600),
           }),
           riseOnHover: true,
         }).addTo(markers);
@@ -711,8 +820,14 @@
     );
   }
   function plantDetail(r) {
+    const wind = us && r[2] === "wind";
+    const farm = wind && plants.wind?.farms[r[0]];
+    const archive = wind ? plants.windArchive : null;
+    const past = archive?.history[r[0]];
+    const recent = plants.history[r[10]];
     const d = plants,
-      series = d.history[r[10]],
+      times = past ? archive.times.concat(recent ? d.times : []) : d.times,
+      series = past ? past.concat(recent || []) : recent,
       label = d.labels[r[10]],
       demand = d.demand[r[9]];
     const metric = (name, value) =>
@@ -739,6 +854,10 @@
           : t("Potência ANEEL", "ANEEL capacity"),
         num(r[5]) + " MW",
       ) +
+      (wind ? (farm
+        ? '<button id="seeTurbines" class="text">' + t("Ver turbinas", "View turbines") + " · " + num(farm[0]) + " " + icon("chev", 14) + "</button>" +
+          '<small id="windHint"></small>'
+        : "<p>" + t("Sem turbinas com posição confirmada vinculadas a esta usina.", "No verified turbine positions linked to this farm.") + "</p>") : "") +
       (label
         ? "<p>" +
           t("Geração do conjunto", "Combined output") +
@@ -752,7 +871,7 @@
             num(r[11]) + " MW",
           ) +
           "<small>" +
-          shortPeriod(d.times.at(-1)) +
+          shortPeriod(times.at(-1)) +
           "</small>"
         : "");
     const unit = us ? " MWh" : " MW";
@@ -773,7 +892,7 @@
           .map(
             (n, i) =>
               '<button aria-label="' +
-              shortPeriod(d.times[i]) +
+              shortPeriod(times[i]) +
               " · " +
               value(i) +
               '" data-hour="' +
@@ -788,9 +907,9 @@
           )
           .join("") +
         "</div><small>" +
-        shortPeriod(d.times[0]) +
+        shortPeriod(times[0]) +
         " — " +
-        shortPeriod(d.times.at(-1)) +
+        shortPeriod(times.at(-1)) +
         "</small></div>";
     } else
       content +=
@@ -826,13 +945,17 @@
       "</p>";
     $("#main").innerHTML = content;
     $("#leavePlant").onclick = clear;
+    if (farm) {
+      windHint();
+      $("#seeTurbines").onclick = () => map.setView(farm.slice(1), 15, { animate: false });
+    }
     if (series) {
       const read = (i) => {
         all(".bars button").forEach((b, j) =>
           b.classList.toggle("current", i === j),
         );
         $("#reading").innerHTML =
-          shortPeriod(d.times[i]) +
+          shortPeriod(times[i]) +
           " · <b>" +
           (series[i] == null ? "—" : num(series[i]) + unit) +
           "</b>";
@@ -853,7 +976,9 @@
       (us
         ? ext("https://www.eia.gov/electricity/data/eia860m/", "EIA-860M") +
           " · " +
-          ext("https://www.eia.gov/electricity/data/eia923/", "EIA-923")
+          ext("https://www.eia.gov/electricity/data/eia923/", "EIA-923") +
+          (plants.wind && (plant?.[2] === "wind" || (!plant && plantType === "wind")) ?
+            " · " + ext("https://energy.usgs.gov/uswtdb/data/", "USWTDB") + " " + esc(plants.wind.date) : "")
         : ext(
             "https://dadosabertos.aneel.gov.br/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel",
             "ANEEL",
@@ -906,13 +1031,13 @@
     }
     if (plant) return plantDetail(plant);
     const kinds = us
-      ? ["", "gas", "coal", "nuclear", "thermal"]
+      ? ["", "wind", "gas", "coal", "nuclear", "thermal"]
       : ["", "hydro", "wind", "thermal", "solar", "nuclear"];
     const choices = plants.rows.filter(r=>(!plantType || r[2]===plantType) && (!plantState || r[3]===plantState));
     const grid = t("Interrupções na rede", "Grid interruptions");
     m.innerHTML =
       '<div><div class="plant-head"><h2>' +
-      (plantState || (us ? t("Térmicas", "Thermal plants") : t("Geração", "Generation"))) +
+      (plantState || t("Geração", "Generation")) +
       '</h2><select id="plantType" aria-label="' +
       t("Tipo de usina", "Plant type") +
       '">' +
@@ -929,6 +1054,7 @@
         )
         .join("") +
       "</select></div>" +
+      (us && plantType === "wind" ? '<p id="windHint"></p>' : "") +
       (plantState ? '<button class="text" id="allStates">' + t("Ver todos os estados", "Show all states") + "</button>" : "") +
       (us
         ? "<p>" +
@@ -962,6 +1088,8 @@
             esc(r[3]) +
             " · " +
             kindName(r[2]) +
+            (us && r[2] === "wind" && plants.wind?.farms[r[0]] ?
+              " · " + num(plants.wind.farms[r[0]][0]) + t(" no mapa", " mapped") : "") +
             "</small>" +
             plantSubline(r) +
             "</span><strong>" +
@@ -977,6 +1105,7 @@
       "<p>" +
       plantSources() +
       "</p>";
+    windHint();
     if ($("#morePlants"))
       $("#morePlants").onclick = () => {
         plantLimit += 30;
@@ -5047,8 +5176,8 @@
           "</p><p>" +
           (us
             ? t(
-                "A EIA publica mensalmente a geração líquida das usinas térmicas. A demanda horária é da região de operação.",
-                "EIA reports monthly net generation for thermal plants. Hourly demand covers the balancing area.",
+                "A EIA publica mensalmente a geração líquida de usinas térmicas e eólicas. A demanda horária é da região de operação.",
+                "EIA reports monthly net generation for thermal plants and wind farms. Hourly demand covers the balancing area.",
               )
             : t(
                 "A ANEEL registra a potência instalada. O ONS informa geração por usina ou conjunto e demanda por região. Pequenas usinas abaixo de 1 MW aparecem com localização aproximada.",
@@ -6406,7 +6535,7 @@
   $("#refresh").onclick = () => (plantMode ? loadPlants(true) : gridMode ? (loadGrid(), refresh()) : refresh());
   new ResizeObserver(() => {
     map.invalidateSize({ pan: false });
-    if (plant) map.panTo([plant[6], plant[7]], { animate: false });
+    if (plant) map.panTo(plants.wind?.farms[plant[0]]?.slice(1) || [plant[6], plant[7]], { animate: false });
     else if (!selected && !plantState && map.getZoom() < 6) fit(region);
     else if (selected) map.panTo(placeOf(selected), { animate: false });
     draw();
