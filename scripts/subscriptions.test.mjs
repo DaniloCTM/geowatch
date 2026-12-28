@@ -13,14 +13,14 @@ import {
   openMailbox,
 } from "../cloudflare/subscriptions.mjs";
 import { deliverAlert, edgeCap } from "../cloudflare/email.mjs";
-import { matchEvents, notifyPage, rankPicks } from "../cloudflare/notify.mjs";
+import { matchEvents, notifyPage, rankPicks, topicFor } from "../cloudflare/notify.mjs";
 
 const data = {
   country: "BR",
   postal: "01310-100",
   email: "sample@fixture.net",
   consent: true,
-  topics: ["alert", "fire", "river"],
+  topics: ["fire", "river"],
   lang: "pt",
   lat: -23.561,
   lng: -46.656,
@@ -29,7 +29,7 @@ const preview = async (f) => {
   const r = await f.call("region", data);
   assert.equal(r.city, "São Paulo");
   assert.equal(r.area, "Bela Vista");
-  assert.deepEqual(r.topics, ["alert", "fire", "river", "power"]);
+  assert.deepEqual(r.topics, ["fire", "river", "power"]);
 };
 const begin = async (f) => {
   await preview(f);
@@ -68,6 +68,7 @@ test("postal format, missing entries, correct country and prior preview required
     { consent: false },
     { topics: [] },
     { topics: ["tornado"] },
+    { topics: ["alert"] },
     { website: "bait" },
     { lat: 0 },
     { email: "missing-domain" },
@@ -175,22 +176,29 @@ test("incident coverage, flood stage, stale readings, opt-in and country isolati
     end: now + 60000,
     event: "Storm",
   };
-  assert.equal((await events("alert", r)).length, 1);
+  const us = { ...s, country: "US", topics: ["alert", "tornado", "river"] };
+  const tornado = { ...r, event: "Tornado Warning", tornado: true };
+  assert.equal(topicFor("alert"), undefined);
+  assert.equal(topicFor("usalert"), "tornado");
+  assert.deepEqual(await events("alert", r, {}, { ...s, topics: ["alert"] }), []);
+  assert.deepEqual(await events("usalert", r, {}, us), []);
+  assert.deepEqual(await events("usalert", tornado, {}, { ...us, topics: ["alert"] }), []);
+  assert.deepEqual(await events("usalert", tornado, {}, { ...us, country: "BR" }), []);
+  assert.deepEqual((await events("usalert", tornado, {}, us)).map(e => e.topic), ["tornado"]);
   for (const other of [
-    { ...r, end: now },
-    { ...r, holes: [[ring]] },
-    { ...r, paths: [] },
-    { ...r, kept: true },
+    { ...tornado, end: now },
+    { ...tornado, holes: [[ring]] },
+    { ...tornado, paths: [] },
+    { ...tornado, kept: true },
   ])
-    assert.equal((await events("alert", other)).length, 0);
+    assert.equal((await events("usalert", other, {}, us)).length, 0);
   for (const other of [
     { at: now - 360000 },
     { delayed: true },
     { backup: true },
   ])
-    assert.equal((await events("alert", r, other)).length, 0);
-  assert.equal((await events("usalert", r)).length, 0);
-  assert.equal((await events("alert", r, {}, { ...s, lat: -24.1 })).length, 0);
+    assert.equal((await events("usalert", tornado, other, us)).length, 0);
+  assert.equal((await events("usalert", tornado, {}, { ...us, lat: -24.1 })).length, 0);
   assert.equal((await events("river", { ...s, rank: 3 })).length, 0);
   assert.equal((await events("river", { ...s, rank: 4 })).length, 1);
   assert.equal(
@@ -233,17 +241,58 @@ test("incident coverage, flood stage, stale readings, opt-in and country isolati
       .length,
     1,
   );
-  const us = { ...s, country: "US", topics: ["tornado", "river"] };
-  assert.equal(
-    (await events("usalert", { ...r, tornado: true }, {}, us)).length,
-    1,
-  );
-  assert.equal((await events("usalert", r, {}, us)).length, 0);
   assert.equal(
     (await events("usriver", { ...s, rank: 5, t: now - 10800000 }, {}, us))
       .length,
     0,
   );
+});
+test("retired public alerts cannot consume quota or send from old queue jobs", async () => {
+  const f = fixture();
+  await notifyPage({ ...f.env, DB: null }, { id: "alert", token: "old" });
+  assert.equal(await deliverAlert(f.env, { topic: "alert" }), "disabled");
+  const region = await f.call("region", { country: "US", postal: "10001" });
+  const { id } = await f.call("start", { ...data, ...region, lang: "en", topics: ["tornado"] });
+  await f.call("confirm", { id, code: f.sent[0].text.match(/\b\d{4}\b/)[0] });
+  f.db.exec(`UPDATE subscriptions SET settings=json_set(settings,'$.topics',json('["alert","tornado"]'))`);
+  const job = { id: "usalert", token: "test" };
+  const key = "snapshots/usalert/test.json";
+  const now = Date.now();
+  const paths = [[[40, -75], [41, -75], [41, -73], [40, -73]]];
+  const r = { id: "public", t: now - 1, end: now + 60000, paths, event: "Storm Warning", source: "NWS" };
+  f.store.set(key, { at: now, rows: [r, { ...r, id: "tornado", event: "Tornado Warning", tornado: true }] });
+  f.db.prepare("UPDATE sources SET object_key=?,last_ok=unixepoch() WHERE id='usalert'").run(key);
+  await notifyPage(f.env, job);
+  assert.equal(f.sent.length, 2);
+  assert.match(f.sent[1].subject, /Tornado Warning/);
+  assert.equal(f.db.prepare("SELECT count(*) n FROM email_attempts").get().n, 2);
+});
+test("retiring public mail preserves active and pending subscriptions and other choices", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("cloudflare/migrations/0011_retire_public_alert_mail.sql", "utf8");
+  for (const active of [true, false]) {
+    const f = fixture();
+    const challenge = await begin(f);
+    const token = linkFrom(f.sent[0]);
+    const table = active ? "subscriptions" : "signup_codes";
+    const auth = active ? await f.call("confirm", challenge) : null;
+    f.db.exec(`UPDATE ${table} SET settings=json_set(settings,'$.topics',json('["fire","alert","river"]'))`);
+    const read = () => f.db.prepare("SELECT * FROM " + table).get();
+    const before = read();
+    const choices = async () => active
+      ? (await f.call("manage", { country: "BR", access: auth.access })).selected
+      : (await f.call("review", { token })).topics;
+    assert.deepEqual(await choices(), data.topics);
+    f.db.exec(sql);
+    f.db.exec(sql);
+    assert.deepEqual({ ...read() }, {
+      ...before,
+      settings: JSON.stringify({ ...JSON.parse(before.settings), topics: data.topics }),
+    });
+    assert.deepEqual(await choices(), data.topics);
+    if (!active) assert.ok((await f.call("confirm", challenge)).active);
+    assert.equal(f.sent.length, 1);
+  }
 });
 test("only a current publication can mail, duplicate deliveries and unsubscribe are safe", async () => {
   const f = fixture(),
@@ -1576,7 +1625,6 @@ test("signup accepts all country topics, including power where reports are curre
       postal = country === "US" ? "10001" : "01310100";
     const r = await f.call("region", { country, postal });
     const expected = [
-      "alert",
       "fire",
       "river",
       "power",
@@ -1658,7 +1706,7 @@ test("only the verified browser can manage topics, without resending or changing
   assert.deepEqual(before.selected, data.topics);
   assert.equal(before.email, undefined);
   assert.equal(before.lat, undefined);
-  for (const topics of [[], ["tornado"], ["anything"], null, "fire"]) {
+  for (const topics of [[], ["alert"], ["tornado"], ["anything"], null, "fire"]) {
     assert.equal(
       (await f.call("preferences", { ...cred, topics })).error,
       "topics",

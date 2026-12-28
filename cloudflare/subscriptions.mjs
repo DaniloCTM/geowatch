@@ -117,7 +117,7 @@ async function region(env, data, cities, request, preview) {
   return result;
 }
 export function topicsFor(r) {
-  const types = ["alert", "fire", "river"];
+  const types = ["fire", "river"];
   if (r.country === "US") types.push("tornado");
   types.push("power");
   return types;
@@ -127,14 +127,15 @@ async function start(env, data, cities, ip, request) {
   const email = mailbox(data.email);
   const r = await region(env, data, cities, request, false);
   const { topics, lang, lat, lng } = data;
+  const available = topicsFor(r);
   if (
     data.consent !== true ||
     data.website ||
     !["pt", "en"].includes(lang) ||
     !Array.isArray(topics) ||
     !topics.length ||
-    topics.length > 5 ||
-    !topics.every((t) => topicsFor(r).includes(t))
+    topics.length > available.length ||
+    !topics.every((t) => available.includes(t))
   )
     throw new Problem("preferences");
   if (
@@ -355,7 +356,7 @@ async function manage(env, data, update) {
     postal,
     cpfl: cpfl && namedDistrict(area, city),
     country,
-    selected,
+    selected: selected.filter((k) => available.includes(k)),
     topics: available,
     removal: row.removal,
   };
@@ -373,7 +374,12 @@ async function linkAction(env, data, activate) {
   const { city, area, state, country, postal, topics } = JSON.parse(
     row.settings,
   );
-  return { city, area, state, country, postal, topics, removal: row.removal };
+  const available = topicsFor({ country });
+  return {
+    city, area, state, country, postal,
+    topics: topics.filter((k) => available.includes(k)),
+    removal: row.removal,
+  };
 }
 async function confirm(env, data) {
   const { id, code } = data;

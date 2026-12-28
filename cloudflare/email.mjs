@@ -47,7 +47,8 @@ const backup = `UPDATE email_attempts SET resend_at=unixepoch()
   RETURNING resend_at`;
 
 export async function deliverAlert(env, message, request = fetch) {
-  if (env.EMAIL_ENABLED !== "true" || !env.EMAIL?.send) return "disabled";
+  if (message.topic === "alert" || env.EMAIL_ENABLED !== "true" || !env.EMAIL?.send)
+    return "disabled";
   const { deliveryId, to, subject, text, expires } = message;
   if (
     typeof deliveryId !== "string" ||

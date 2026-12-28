@@ -7,8 +7,8 @@ const minute = 60000,
   hour = 60 * minute;
 export const topicFor = (id) =>
   ({
-    alert: "alert",
-    usalert: "alert",
+    // General public notices stay on the map. Only US tornadoes qualify for mail.
+    usalert: "tornado",
     river: "river",
     usriver: "river",
     usrivermore: "river",
@@ -102,12 +102,12 @@ function edgeNote({ km, area, time, r }, s, t) {
 }
 export async function matchEvents(id, item, s, now, station) {
   const type = topicFor(id);
-  const has = (k) => s.topics.includes(k);
   const age =
-    { alert: 6, river: 30, fire: id === "fire" ? 60 : 30, power: 15 }[type] *
+    { tornado: 6, river: 30, fire: id === "fire" ? 60 : 30, power: 15 }[type] *
     minute;
   if (
     !type ||
+    !s.topics.includes(type) ||
     (id.startsWith("us") ? "US" : "BR") !== s.country ||
     !Number.isFinite(item.at) ||
     item.at > now ||
@@ -130,11 +130,10 @@ export async function matchEvents(id, item, s, now, station) {
       expires: Math.min(item.at + age, expiry),
       cooldown,
     });
-  if (type === "alert") {
+  if (type === "tornado") {
     for (const r of item.rows) {
-      const topic = r.tornado ? "tornado" : "alert";
       if (
-        !has(topic) ||
+        r.tornado !== true ||
         !r.id ||
         r.kept ||
         !(r.t <= now && r.end > now) ||
@@ -145,8 +144,8 @@ export async function matchEvents(id, item, s, now, station) {
       )
         continue;
       add(
-        topic,
-        clean(r.event) || t("Alerta público", "Public alert"),
+        type,
+        clean(r.event) || t("Alerta de tornado", "Tornado alert"),
         String(r.id),
         clean(r.source) +
           " · " +
@@ -159,11 +158,8 @@ export async function matchEvents(id, item, s, now, station) {
         r.end,
       );
     }
-    return events.sort(
-      (a, b) => Number(b.topic === "tornado") - Number(a.topic === "tornado"),
-    );
+    return events;
   }
-  if (!has(type)) return [];
   if (type === "power") {
     if (isRural(s.area)) return [];
     for (const r of item.rows) {
@@ -420,14 +416,10 @@ export async function notifyPage(env, job, readGauge) {
   if (state?.object_key !== key) return;
   const { results } = await env.DB.prepare(
     `SELECT * FROM subscriptions WHERE country=? AND id>?
- AND (instr(settings,?) OR instr(settings,?)) ORDER BY id LIMIT 40`,
+ AND EXISTS (SELECT 1 FROM json_each(settings,'$.topics') WHERE value=?)
+ ORDER BY id LIMIT 40`,
   )
-    .bind(
-      country,
-      cursor,
-      JSON.stringify(topic),
-      JSON.stringify(id === "usalert" ? "tornado" : topic),
-    )
+    .bind(country, cursor, topic)
     .all();
   if (!results.length && !job.picks?.length) return;
   const obj = await env.SNAPSHOTS.get(key);

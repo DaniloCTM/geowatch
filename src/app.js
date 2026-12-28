@@ -5465,10 +5465,6 @@
   }
   function topicChoices(region, topics) {
     const notes = {
-      alert: t(
-        "Avisos oficiais que incluem seu ponto",
-        "Official alert areas covering your pin",
-      ),
       tornado: t(
         "Avisos com área definida no mapa",
         "Warnings with mapped areas covering your pin",
@@ -5496,6 +5492,7 @@
       t("Monitorar", "Monitor") +
       "</legend>" +
       region.topics
+        .filter((k) => Object.hasOwn(notes, k))
         .map(
           (k) =>
             '<label class="choice">' +
@@ -5680,6 +5677,7 @@
           ? "ZIP Code " + info.postal
           : "CEP " + info.postal.slice(0, 5) + "-" + info.postal.slice(5);
       const selected = info.topics
+        .filter((k) => k !== "alert")
         .map(
           (k) => '<div class="choice">' + badge(k) + esc(title(k)) + "</div>",
         )
@@ -5759,7 +5757,7 @@
       point,
       post = draft?.zip || "",
       email = draft?.email || "",
-      topics = [...types];
+      topics;
     const regionName = () =>
       esc([region.area, region.city, region.state].filter(Boolean).join(", "));
     const postcode = () =>
@@ -5923,7 +5921,7 @@
           '" placeholder="' +
           t("voce@exemplo.com", "you@example.com") +
           '"></label>' +
-          topicChoices(region, topics) +
+          topicChoices(region, topics ?? region.topics) +
           '<label class="permission"><input type="checkbox" name="consent" required><span>' +
           t(
             "Aceito receber a confirmação, um lembrete se necessário e os alertas escolhidos.",
