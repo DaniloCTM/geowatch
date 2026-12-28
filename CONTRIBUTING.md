@@ -1,5 +1,7 @@
 # Contributing to Geowatch
 
+[How to open a pull request](#open-a-pull-request)
+
 Read the [community guidelines](https://github.com/Tokens4Humanity/.github/blob/main/CONTRIBUTING.md) and [data source notes](docs/SOURCES.md). One verified correction can be a complete contribution.
 
 ## Report a problem
@@ -8,11 +10,11 @@ Read the [community guidelines](https://github.com/Tokens4Humanity/.github/blob/
 
 ## Change the map
 
-1. Fork the repository and create a branch from `main`. Keep one issue per pull request.
+1. Fork the repository and create a branch from `main`. Keep one focused change per pull request.
 2. With Node.js 24, run `npm ci`, then `npm start`. Open the [local map](http://127.0.0.1:5182/).
 3. Run `npm test`. For deployment changes also run `npm run cf:check`. Describe anything you could not verify.
 4. Check relevant country and language combinations. **For visible changes to the map or interface, you must attach desktop and mobile screenshots of the result to the PR description.** For a standalone chart or diagram, attach the exported image. Changes with no visual output need no image. Preserve source attribution, timestamps, public alert wording and missing-data behavior.
-5. Link your issue and explain the result. Add your preferred credit to [CONTRIBUTORS.md](CONTRIBUTORS.md) if you like.
+5. Link any related issue or discussion and explain the result. Add your preferred credit to [CONTRIBUTORS.md](CONTRIBUTORS.md) if you like.
 
 The [Tokens4Humanity homepage](https://tokens4humanity.com/#contributors) highlights your latest merged pull request by default. Leave `Public credit` as is. To opt out across all projects, add `- [x] Keep me off the Tokens4Humanity homepage.` on its own line in the pull request description. Your GitHub activity remains public.
 
@@ -36,3 +38,16 @@ python3 -I .github/community.py "$(git merge-base origin/main HEAD)"
 Review every change with the [Geowatch search skill](.agents/skills/geowatch-seo/SKILL.md). Run `npm run seo:check` on Node 24. It builds the map and checks every static destination offline. The search workflow checks application commits and the combined pull request. The separate observations branch only publishes measurements.
 
 To check exactly what you stage, install the repository hook with `git config --local core.hooksPath .githooks` if you have no existing hooks. Otherwise call `.githooks/pre-commit` from your current hook. Keep credentials and personal locations out of all pages and examples.
+
+## Open a pull request
+
+Fork the repository, create a branch from `main`, commit one focused change and open a pull request back to `main`. Give it a short title describing the change. No prefix, issue number or model name is required in the title.
+
+1. **Summary of changes** — Explain what changed and why. In the description, use `Refs #123` for a related issue or paste the discussion URL. Use `Closes #123` only if merging resolves it. Write `None` if there is no related thread.
+2. **Scope of work** — Name the affected pages, data or behavior, what you left out and the primary AI model and version used (`None` for no AI, `Unknown` if unavailable). Explain its role and what you verified yourself.
+3. **Verifications and paths** — Give exact URLs or file paths, steps, commands, expected and observed results, and gaps. Attach desktop and mobile screenshots for UI changes or an exported image for other visual results. No image is needed for nonvisual work.
+4. **Findings** — Report results, limits and unsuccessful tests. If several attempts ruled out an approach, consider linking a short [experiment record](https://github.com/Tokens4Humanity/.github/blob/main/llm-thought-process.md) in `docs/experiments/<short-topic>/llm-thought-process.md`. Include evidence and what to avoid. Omit private reasoning, raw chats and secrets.
+
+For AI-assisted work we currently recommend **Opus 5.6** or **GPT 6.3 Astra** as the primary model to coordinate the work. Other tools and contributions without AI are welcome.
+
+See the [community guide](https://github.com/Tokens4Humanity/.github/blob/main/CONTRIBUTING.md) for shared research and search guidelines.
