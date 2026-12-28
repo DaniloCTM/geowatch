@@ -207,6 +207,7 @@ export async function matchEvents(id, item, s, now, station) {
     return events;
   }
   let best;
+  const rivers = [];
   const edges = [];
   for (const r of item.rows) {
     if (type === "river" && !(r.rank >= 4)) continue;
@@ -223,6 +224,10 @@ export async function matchEvents(id, item, s, now, station) {
         (id !== "river" && !fresh(time, type === "fire" ? 6 * hour : 3 * hour))
       )
         return;
+      if (id === "river") {
+        rivers.push({ r, km });
+        return;
+      }
       if (
         !best ||
         r.rank > best.r.rank ||
@@ -250,14 +255,17 @@ export async function matchEvents(id, item, s, now, station) {
       if (km <= 5) edges.push({ r, km, time: r.t, area });
     }
   }
+  // The Brazilian list has no times, and SACE can list one station twice.
+  // A stopped gauge must not hide a nearby one that still reports a flood.
+  rivers.sort((a, b) => b.r.rank - a.r.rank || a.km - b.km);
+  for (const gauge of rivers) {
+    const time = (await station(gauge.r.q))?.t;
+    if (!fresh(time, 3 * hour)) continue;
+    best = { ...gauge, time };
+    break;
+  }
   for (best of best ? [best] : edges.sort((a, b) => a.km - b.km)) {
-    const { r, km } = best;
-    let time = best.time;
-    if (id === "river") {
-      const detail = await station(r.q);
-      time = detail?.t;
-      if (!fresh(time, 3 * hour)) return [];
-    }
+    const { r, km, time } = best;
     const dist = km < 0.1 ? "< 0.1" : km.toFixed(1);
     const nearby =
       dist +
