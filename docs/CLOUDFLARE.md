@@ -50,7 +50,25 @@ npx wrangler deploy --config wrangler.production.jsonc
 
 Keep credentials in the CLI keychain or CI secrets. The site has no admin endpoint. After propagation verify the certificate, R2 writes, queue backlog and D1 last_ok values over two cycles. If delivery fails, inspect Worker logs and the last_error field before retrying. Roll back a code regression with the previous Worker version. Keep D1 migrations backward compatible. Pause a failing adapter by setting enabled to 0 in D1. Re-enable with enabled set to 1 and due set to 0.
 
-### Production domain
+## Automatic releases on main
+
+[Deploy Geowatch](../.github/workflows/deploy.yml) runs for pushes to `main` in `Tokens4Humanity/geowatch`. This includes merged pull requests. Pull request branches, forks, tags and daily `observations` updates cannot trigger a production release. The workflow can also be started from the Actions tab on `main`.
+
+A clean runner installs the locked dependencies, tests the app and data importers, audits the sitemap, builds the site and applies every migration to a local D1 database. A second runner builds the same commit, checks the production configuration with Wrangler and confirms the existing Worker domain and D1 database. It checks that the commit is still current before applying pending D1 migrations and deploying the Worker, assets, schedules and queue bindings. Releases run one at a time. GitHub may replace a waiting run with a newer push.
+
+The `production` GitHub environment must allow only the `main` branch. Store these three secrets there.
+
+| Secret | Purpose |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Account that owns the Worker and its bindings |
+| `GEOWATCH_DATABASE_ID` | UUID of the existing Geowatch D1 database |
+| `CLOUDFLARE_API_TOKEN` | Dedicated [Cloudflare token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) scoped to that account with Workers Scripts, D1 and Queues edit permissions |
+
+These permissions extend to other resources in the same account. Review all changes to workflows, scripts, dependencies and migrations before they reach `main`. Keep application secrets in Cloudflare. Do not copy a personal OAuth session, billing permissions or a global key to GitHub. The workflow omits custom domains from its generated configuration and leaves owner-managed redirects in place.
+
+After publication, [live checks](../scripts/verify-release.mjs) compare public assets, the sitemap and representative pages against the build and check the country API. A failure at this stage can mean the new version is already serving traffic. Check the Worker version and migration status before retrying. Use **Run workflow** on the current `main` to retry after fixing credentials. For code regressions, revert the change on `main` and let the workflow release the fix. Keep migrations compatible with the previous Worker because a code rollback will not undo D1 changes.
+
+## Production domain
 
 The app, canonical URLs and email links use `https://geowatch.cc`. Check that the generated configuration contains only this custom domain. The email sender is `alerts@geowatch.cc`. Changing the web address does not require migrating D1, R2 or the queue.
 

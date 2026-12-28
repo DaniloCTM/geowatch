@@ -13,5 +13,6 @@ private/
 frames/
 variants/
 wrangler.production.jsonc
+wrangler.release.jsonc
 
 __pycache__/

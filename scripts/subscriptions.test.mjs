@@ -1799,8 +1799,8 @@ test("app deployments only claim the canonical domain and leave the redirect ind
   const cwd = await mkdtemp(join(tmpdir(), "geowatch-config-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await copyFile("wrangler.jsonc", join(cwd, "wrangler.jsonc"));
-  const generate = (host) =>
-    spawnSync(process.execPath, [resolve("scripts/production.mjs")], {
+  const generate = (host, ...flags) =>
+    spawnSync(process.execPath, [resolve("scripts/production.mjs"), ...flags], {
       cwd,
       env: {
         GEOWATCH_DATABASE_ID: "12345678-1234-1234-1234-123456789abc",
@@ -1822,6 +1822,13 @@ test("app deployments only claim the canonical domain and leave the redirect ind
   assert.deepEqual(canonical.send_email, [
     { name: "EMAIL", allowed_sender_addresses: ["alerts@geowatch.cc"] },
   ]);
+  const release = generate("geowatch.cc", "--existing-domain");
+  assert.equal(release.status, 0, release.stderr);
+  const deployed = JSON.parse(await readFile(join(cwd, "wrangler.release.jsonc"), "utf8"));
+  const { routes, ...codeOnly } = canonical;
+  assert.deepEqual(deployed, codeOnly);
+  assert.notEqual(generate("map.example.org", "--existing-domain").status, 0);
+  assert.deepEqual(await readConfig(), canonical);
   for (const host of ["geo.tokens4humanity.com", "geowatch.tokens4humanity.com"]) {
     const legacy = generate(host);
     assert.notEqual(legacy.status, 0);
