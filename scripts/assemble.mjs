@@ -52,6 +52,7 @@ for (let file of [
   "tokens.webp",
   "uscountyindex.json",
   "uscounties.json",
+  "us-dme.json",
 ]) {
   const mime = {
     webp: "image/webp",
