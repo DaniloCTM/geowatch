@@ -819,6 +819,110 @@
           .join(""),
     );
   }
+  // Daily ONS readings of the reservoirs that serve a plant. They are dated by
+  // day, apart from the hourly output, and never explain a plant's production.
+  function reservoirDetail(r) {
+    const water = plants.reservoirs,
+      sites = water?.plants[r[0]] || [];
+    if (us || r[2] !== "hydro" || !water?.days.length) return "";
+    const heading =
+      '<div class="output-chart reservoir"><b>' + t("Reservatório", "Reservoir");
+    // Say so only where ONS follows the output. Most small plants have neither.
+    if (!sites.length)
+      return plants.history[r[10]] ? (
+        heading +
+        "</b><p>" +
+        t(
+          "O ONS não tem leituras recentes de reservatório ligadas a esta usina.",
+          "ONS has no recent reservoir readings linked to this plant.",
+        ) +
+        "</p></div>"
+      ) : "";
+    const hourly = plants.times.at(-1).slice(0, 10);
+    return sites
+      .map((id) => {
+        const [name, stores, level, storage, inflow, outflow] = water.sites[id],
+          columns = [level, storage, inflow, outflow],
+          last = water.days.findLastIndex((_, i) => columns.some((c) => c[i] != null)),
+          others = Object.keys(water.plants)
+            .filter((key) => key !== r[0] && water.plants[key].includes(id))
+            .map((key) => plants.rows.find((row) => row[0] === key)?.[1])
+            .filter(Boolean),
+          reading = (label, values, unit) =>
+            '<div class="reservoir-row"><span>' +
+            label +
+            "</span><b>" +
+            (values[last] == null ? "—" : num(values[last]) + unit) +
+            "</b></div>",
+          history = stores ? storage : inflow,
+          unit = stores ? "%" : " m³/s",
+          top = stores ? Math.max(100, ...history) : Math.max(...history) || 1,
+          // Whole days between two dates, so the time zone has no effect.
+          behind = (Date.parse(hourly) - Date.parse(water.days[last])) / 864e5;
+        return (
+          heading +
+          " · " +
+          esc(name) +
+          "</b><small>" +
+          t("Leitura diária", "Daily reading") +
+          " · " +
+          esc(water.days[last]) +
+          "</small>" +
+          (behind > 2
+            ? "<p>" +
+              t(
+                "Esta leitura é mais antiga que a geração mostrada acima.",
+                "This reading is older than the generation shown above.",
+              ) +
+              "</p>"
+            : "") +
+          (others.length
+            ? "<p>" +
+              t("Compartilhado com ", "Shared with ") +
+              esc(others.join(", ")) +
+              ".</p>"
+            : "") +
+          reading(t("Altitude da água", "Water elevation"), level, " m") +
+          (stores ? reading(t("Volume útil", "Usable storage"), storage, "%") : "") +
+          reading(t("Vazão que entra", "Inflow"), inflow, " m³/s") +
+          reading(t("Vazão que sai", "Outflow"), outflow, " m³/s") +
+          '<div class="daily" role="img" aria-label="' +
+          (stores
+            ? t("Volume útil por dia", "Usable storage by day")
+            : t("Vazão que entra por dia", "Inflow by day")) +
+          ": " +
+          history
+            .map((n, i) => water.days[i] + " " + (n == null ? "—" : num(n) + unit))
+            .join(", ") +
+          '">' +
+          history
+            .map((n) =>
+              n == null ? "<i></i>" : '<i class="read" style="height:' + Math.max(2, (n / top) * 100) + '%"></i>',
+            )
+            .join("") +
+          "</div><small>" +
+          (stores
+            ? t("Volume útil", "Usable storage")
+            : t("Vazão que entra", "Inflow")) +
+          " · " +
+          esc(water.days[0]) +
+          " — " +
+          esc(water.days.at(-1)) +
+          (stores ? "" : " · " + t("máximo ", "highest ") + num(Math.max(...history)) + unit) +
+          "</small>" +
+          (stores
+            ? ""
+            : "<small>" +
+              t(
+                "Usina a fio d’água: o volume útil não é mostrado.",
+                "Run-of-river plant: usable storage is not shown.",
+              ) +
+              "</small>") +
+          "</div>"
+        );
+      })
+      .join("");
+  }
   function plantDetail(r) {
     const wind = us && r[2] === "wind";
     const farm = wind && plants.wind?.farms[r[0]];
@@ -919,6 +1023,7 @@
           "No matching generation history for this plant.",
         ) +
         "</p>";
+    content += reservoirDetail(r);
     content += demand
       ? metric(
           t("Demanda regional", "Regional demand"),
@@ -984,7 +1089,10 @@
             "ANEEL",
           ) +
           " · " +
-          ext("https://dados.ons.org.br/dataset/geracao-usina-2", "ONS")) +
+          ext("https://dados.ons.org.br/dataset/geracao-usina-2", "ONS") +
+          (plants.reservoirs?.plants[plant?.[0]]
+            ? " · " + ext("https://dados.ons.org.br/dataset/dados-hidrologicos-res", t("ONS, reservatórios", "ONS, reservoirs"))
+            : "")) +
       " · " +
       t("Cadastro", "Registry") +
       " " +

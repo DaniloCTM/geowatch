@@ -7,12 +7,13 @@ import re
 import subprocess
 import zipfile
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin
 
 import openpyxl
 from plant_status import add_status
+from reservoirs import recent_files, refuse_loss, reservoirs
 from wind import plant_key, attach_turbines, build_turbines
 
 parser = argparse.ArgumentParser()
@@ -52,6 +53,7 @@ def records(path, codec="utf-8-sig"):
 
 
 ons_files = {}
+attention = []
 
 
 def ons(key, name):
@@ -70,6 +72,13 @@ def ons(key, name):
         except subprocess.CalledProcessError:
             continue
     raise ValueError(key)
+
+
+def reservoir_days():
+    key = "dados-hidrologicos-res"
+    package = fetch(key, "https://dados.ons.org.br/api/3/action/package_show?id=" + key)
+    for year, url in recent_files(json.loads(package.read_bytes())["result"]["resources"]):
+        yield from records(fetch(f"reservoirs-{year}.csv", url))
 
 
 def ceg(value):
@@ -146,8 +155,21 @@ def brazil():
         series = key if key in history else groups.get(key)
         row.extend([region.get(key, ""), series if series in history else "", available.get(key)])
     labels["001161"] = "Itaipu 50 Hz + 60 Hz"
+    # Reservoir readings must not hold back the plants. The last good ones keep
+    # their own dates, and the page says when they are older than the output.
+    before = json.loads(target.read_bytes()).get("reservoirs") if target.exists() else None
+    try:
+        water = refuse_loss(reservoirs({row[0] for row in rows if row[2] == "hydro"},
+                                       ons("reservatorio", "reservatorio.csv"),
+                                       reservoir_days(), ceg, number,
+                                       f"{datetime.now(timezone.utc):%Y-%m-%d}"), before)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError, csv.Error,
+            subprocess.CalledProcessError) as error:
+        print("ONS reservoir refresh failed. Retaining last good readings.", repr(error))
+        attention.append("ONS reservoirs need attention. Plants were refreshed independently.")
+        water = before
     return dict(asof=date, rows=rows, times=times, history=history, labels=labels,
-                demand=demand, events=events)
+                demand=demand, events=events, **({"reservoirs": water} if water else {}))
 
 
 def eia(page, pattern, name):
@@ -289,3 +311,5 @@ staging.replace(target)
 
 if wind_failed:
     raise SystemExit("USWTDB needs attention. EIA data was refreshed independently.")
+if attention:
+    raise SystemExit(" ".join(attention))

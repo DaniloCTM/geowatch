@@ -2557,6 +2557,30 @@ main p.explain {
 .bars .current i {
   background: var(--blue);
 }
+.reservoir small {
+  display: block;
+}
+.reservoir-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+.daily {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 54px;
+  border-bottom: 1px solid var(--line);
+  margin: 12px 0 6px;
+}
+.daily i {
+  flex: 1;
+}
+.daily .read {
+  background: #7cc4d6;
+  border-radius: 3px 3px 0 0;
+}
 
 .plant-icon {
   display: block;
