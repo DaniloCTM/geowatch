@@ -61,28 +61,28 @@ def solve(matrix, vector):
     return [rows[i][n] / rows[i][i] for i in range(n)]
 
 
-def describe(city, codes, counts, start):
+def describe(city, codes, counts, start, ahead=AHEAD):
     """What the model sees: the city, the last four counts and the time of year of the week it forecasts.
 
     Each city has a season of its own, because dengue peaks at another time of year in the north.
     """
-    target = date.fromisoformat(start) + timedelta(days=7 * AHEAD)
+    target = date.fromisoformat(start) + timedelta(days=7 * ahead)
     turn = 2 * math.pi * target.timetuple().tm_yday / 365.25
     wave = [math.sin(turn), math.cos(turn), math.sin(2 * turn), math.cos(2 * turn)]
     return ([float(city == code) for code in codes] + [math.log1p(n) for n in counts]
             + [value * float(city == code) for code in codes for value in wave])
 
 
-def fit(history):
-    """Least squares on the logarithm of the count four weeks ahead, one model for every city, settled weeks only."""
+def fit(history, ahead=AHEAD):
+    """Least squares on the logarithm of the count `ahead` weeks later, one model for every city, settled weeks only."""
     codes = sorted(history)
     width = 5 * len(codes) + 4
     gram, right = [[0.0] * width for _ in range(width)], [0.0] * width
     for city, weeks in history.items():
         settled = weeks[:-UNSETTLED]
-        for i in range(3, len(settled) - AHEAD):
-            x = describe(city, codes, [settled[i - k]["cases"] for k in range(4)], settled[i]["start"])
-            y = math.log1p(settled[i + AHEAD]["cases"])
+        for i in range(3, len(settled) - ahead):
+            x = describe(city, codes, [settled[i - k]["cases"] for k in range(4)], settled[i]["start"], ahead)
+            y = math.log1p(settled[i + ahead]["cases"])
             for a in range(width):
                 right[a] += x[a] * y
                 for b in range(a, width):
@@ -97,15 +97,21 @@ def fit(history):
 def freeze(history, now):
     """The copy to keep: recent weeks as published now, and the forecasts made from them."""
     codes, weights = fit(history)
+    # A second model never sees the newest week, whose count is the least complete. It forecasts the same
+    # week from one week further back.
+    _, earlier_weights = fit(history, AHEAD + 1)
     cities = {}
     for city, weeks in history.items():
         # The newest weeks are incomplete. InfoDengue publishes its own estimate of the final count, and the
         # forecast starts from it when it exists.
-        latest = [w["estimate"] if w["estimate"] is not None else w["cases"] for w in weeks[-4:]][::-1]
+        known = [w["estimate"] if w["estimate"] is not None else w["cases"] for w in weeks[-5:]][::-1]
+        latest = known[:4]
         guess = sum(w * v for w, v in zip(weights, describe(city, codes, latest, weeks[-1]["start"])))
+        earlier = sum(w * v for w, v in zip(earlier_weights, describe(city, codes, known[1:], weeks[-2]["start"], AHEAD + 1)))
         cities[city] = {"name": CITIES[city], "weeks": weeks[-KEPT:],
                         "forecast": {"from": weeks[-1]["start"], "for": (date.fromisoformat(weeks[-1]["start"]) + timedelta(days=7 * AHEAD)).isoformat(),
-                                     "same_as_now": round(latest[0]), "cases_and_season": round(math.expm1(guess))}}
+                                     "same_as_now": round(latest[0]), "cases_and_season": round(math.expm1(guess)),
+                                     "without_newest_week": round(math.expm1(earlier))}}
     starts = {c["weeks"][-1]["start"] for c in cities.values()}
     if len(starts) != 1:
         raise Refused(f"cities end in different weeks: {sorted(starts)}")
@@ -134,12 +140,14 @@ def score(copies):
             miss = lambda guess: round(abs(math.log1p(guess) - math.log1p(truth)), 3)
             rows.append({"city": kept["name"], "from": forecast["from"], "for": forecast["for"],
                          "same_as_now": forecast["same_as_now"], "cases_and_season": forecast["cases_and_season"],
+                         "without_newest_week": forecast["without_newest_week"],
                          "first_count": first["cases"], "first_estimate": first["estimate"], "first_frozen": first["frozen"],
                          "latest_count": last["cases"], "latest_estimate": last["estimate"], "latest_frozen": last["frozen"],
                          "copies_with_the_week": len(seen), "settled": settled, "compared_with": truth,
                          # The miss is measured on a log scale, where 0.69 means the forecast was off by a factor of two.
                          "miss_same_as_now": miss(forecast["same_as_now"]),
-                         "miss_cases_and_season": miss(forecast["cases_and_season"])})
+                         "miss_cases_and_season": miss(forecast["cases_and_season"]),
+                         "miss_without_newest_week": miss(forecast["without_newest_week"])})
     return rows
 
 

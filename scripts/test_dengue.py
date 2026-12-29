@@ -88,8 +88,32 @@ class Freezing(unittest.TestCase):
             weeks[code] = dengue.weeks_of(rows, today)
         copy = dengue.freeze(weeks, datetime(today.year, today.month, today.day, tzinfo=timezone.utc))
         truth = cycle[(619 + dengue.AHEAD) % 5]
-        guess = copy["cities"]["3304557"]["forecast"]["cases_and_season"]
-        self.assertLess(abs(guess - truth), 0.02 * truth)
+        for name in ("cases_and_season", "without_newest_week"):
+            guess = copy["cities"]["3304557"]["forecast"][name]
+            self.assertLess(abs(guess - truth), 0.02 * truth, name)
+
+    def test_the_third_forecast_is_for_the_same_week_seen_from_one_week_earlier(self):
+        weeks, today = history()
+        with mock.patch.object(dengue, "describe", wraps=dengue.describe) as seen:
+            dengue.freeze({"3304557": weeks["3304557"]}, datetime(today.year, today.month, today.day, tzinfo=timezone.utc))
+        newest, earlier = weeks["3304557"][-1]["start"], weeks["3304557"][-2]["start"]
+        used = [call.args[3:] for call in seen.call_args_list[-2:]]
+        self.assertEqual(used, [(newest,), (earlier, dengue.AHEAD + 1)])
+
+    def test_the_third_forecast_never_sees_the_newest_week(self):
+        weeks, today = history()
+        now = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+        before = dengue.freeze(weeks, now)["cities"]["3304557"]["forecast"]
+        for city in weeks.values():
+            city[-1]["cases"], city[-1]["estimate"] = 5000, 9000.0
+        after = dengue.freeze(weeks, now)["cities"]["3304557"]["forecast"]
+        self.assertEqual(after["without_newest_week"], before["without_newest_week"])
+        self.assertNotEqual(after["cases_and_season"], before["cases_and_season"])
+        self.assertEqual(after["same_as_now"], 9000)
+        # A week before the newest one does move it.
+        for city in weeks.values():
+            city[-2]["estimate"] = 9000.0
+        self.assertNotEqual(dengue.freeze(weeks, now)["cities"]["3304557"]["forecast"]["without_newest_week"], before["without_newest_week"])
 
     def test_the_season_is_the_one_of_the_week_forecast_and_belongs_to_one_city(self):
         codes = sorted(dengue.CITIES)
@@ -162,7 +186,7 @@ class Scoring(unittest.TestCase):
             self.assertEqual(row["settled"], settled)
             self.assertEqual(row["latest_estimate"], row["latest_count"] + 7)
             self.assertEqual(row["compared_with"], row["latest_count"] if settled else row["latest_estimate"])
-        for name in ("same_as_now", "cases_and_season"):
+        for name in ("same_as_now", "cases_and_season", "without_newest_week"):
             self.assertEqual(row["miss_" + name], round(abs(math.log1p(row[name]) - math.log1p(row["latest_count"])), 3))
         self.assertNotEqual(row["miss_same_as_now"], row["miss_cases_and_season"])
 

@@ -7,7 +7,7 @@ Could a city have seen its dengue outbreak coming four weeks earlier, using only
 Once a day, [dengue.py](../scripts/dengue.py) reads the [InfoDengue API](https://info.dengue.mat.br/services/api) for six capitals: Rio de Janeiro, São Paulo, Belo Horizonte, Brasília, Fortaleza and Manaus. When a new week has been published, it writes one file to the [observations branch](https://github.com/Tokens4Humanity/geowatch/tree/observations), `dengue/` and the first day of that week, such as `dengue/2026-12-13.json`.
 
 - **The last 60 weeks of each city, as published that day.** For each week, the cases notified so far (`cases`) and InfoDengue's own estimate of the final count (`estimate`).
-- **Two forecasts for the week four weeks ahead**, made that day. `same_as_now` repeats the latest estimate. `cases_and_season` comes from a small model that knows the last four weeks and the time of year.
+- **Three forecasts for the week four weeks ahead**, made that day. `same_as_now` repeats the latest estimate. `cases_and_season` comes from a small model that knows the last four weeks and the time of year. `without_newest_week` is the same kind of model, fitted to forecast the same week from one week further back, so it never sees the newest week.
 - **A file is never changed.** If the same week is read again on a later day, the first copy stays.
 - **Nothing is written when an answer looks wrong:** fewer than 500 weeks, a missing week, a week without a count, a latest week more than 28 days old, or cities that end in different weeks. The run fails, so it shows in the workflow list.
 
@@ -60,6 +60,12 @@ Before starting the copies, we tested forecasts on 2018 to 2026 with the counts 
 - **The rises are mostly missed.** Cases at least doubled in four weeks, to 50 or more, 241 times. The frozen model said so 54 times and was right 9 times. Boosted trees with more of the past were right 43 times in 108, of 236 rises. "Same week one year before" was right 70 times and wrong 492 times.
 
 So the model frozen here uses cases and season only, with a season of its own for each city. The [test script and its output](https://gist.github.com/PAMF2/9597698bdce23d512180e34404db0db8#file-dengue_forecast-py) have the details.
+
+## Why a third forecast
+
+[@Eduardo-Ferraz](https://github.com/Eduardo-Ferraz) rebuilt part of the past from the Ministry of Health's case file, which has the day each case was typed in. He ran the model frozen here on 2022 to 2025, starting each week from the cases typed by then, corrected for the usual delay. [His result](https://github.com/orgs/Tokens4Humanity/discussions/16#discussioncomment-20877522): the average miss went from 0.431 with final numbers to 0.780, and to 0.557 when the newest week was left out.
+
+He tried the last version after seeing the results, so it is a lead and not a finding. His correction is also not InfoDengue's estimate, whose past values nobody kept. The copies can test it on weeks nobody has seen, which is why the third forecast is frozen too.
 
 ## Limits
 
