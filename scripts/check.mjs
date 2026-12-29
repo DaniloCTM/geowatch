@@ -3448,6 +3448,26 @@ test("rain panel separates a measured zero, a silent gauge and a set-aside readi
   }
 });
 // Runs the whole page script against a stubbed page and map, then reports what it drew and wrote.
+test("Brazilian warnings name the state when CAP omits the municipality", async () => {
+  const { countries } = await import("./search/topics.mjs");
+  const code = await fs.readFile("src/app.js", "utf8");
+  const format = vm.runInNewContext(
+    code.slice(code.indexOf("const alertStates ="), code.indexOf("const eventName =")) + ";brazilAlertName",
+    { t: (_, english) => english },
+  );
+  for (const entry of countries.br.states.split("|")) {
+    const code = entry.slice(0, 2), name = entry.slice(3);
+    assert.equal(format("/" + code), name);
+    assert.equal(format(code), name);
+  }
+  assert.equal(format(" / go "), "Goiás");
+  assert.equal(format("Blumenau/SC"), "Blumenau, SC");
+  assert.equal(format("Benjamin Constant/AM, Atalaia do Norte/AM"), "Benjamin Constant, AM");
+  assert.equal(format("Brasília/DF"), "Brasília, DF");
+  assert.equal(format("Rio Verde"), "Rio Verde");
+  assert.equal(format("/"), "Area unspecified");
+  assert.equal(format(null), "Area unspecified");
+});
 async function rainPage({
   country = "BR",
   rain,

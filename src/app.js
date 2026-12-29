@@ -2378,6 +2378,23 @@
       : s;
   const cityName = (id) =>
     us ? cities[id]?.[0] : cities[id]?.[0] + ", " + state(id);
+  // CAP areaDesc may contain only "/UF". A polygon does not imply a specific city.
+  const alertStates = {
+    AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia",
+    CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás",
+    MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais",
+    PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí",
+    RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul",
+    RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo",
+    SE: "Sergipe", TO: "Tocantins",
+  };
+  function brazilAlertName(raw) {
+    const first = (raw || "").split(",", 1)[0].trim();
+    const [city, code] = first.split("/", 2).map((part) => part.trim());
+    if (city && code) return city + ", " + code;
+    const stateCode = (code || city).toUpperCase();
+    return alertStates[stateCode] || city || code || t("Área não informada", "Area unspecified");
+  }
   const eventName = (s) =>
     !en && /^Tornado /.test(s)
       ? {
@@ -2487,7 +2504,7 @@
         } else if (k === "river") a.name = nice(a.name.replace(/ - \d+$/, ""));
         else if (k === "rain")
           a.name = nice(a.city) + ", " + a.uf + " · " + a.name;
-        else a.name = a.name.split(",")[0].replace("/", ", ");
+        else a.name = brazilAlertName(a.name);
         a.score =
           k === "river"
             ? a.rank
