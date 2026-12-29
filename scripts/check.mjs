@@ -3676,6 +3676,103 @@ async function rainPage({
     },
   };
 }
+test("a Brazilian city shows its last water test, the failures and the later tests, and says when there is none", async () => {
+  const code = await fs.readFile("src/app.js", "utf8"),
+    book = {
+      since: 2025,
+      from: "2025-12-12",
+      to: "2026-12-11",
+      again: { piped: [41.5, 40.2], other: [24.4, 24.5] },
+      rows: {
+        3205309: ["2026-12-04", 312, 3, 40, 12, 14, 4, 3],
+        1100015: ["2025-03-09", 0, 0, 0, 0, 0, 0, 0],
+        1100023: ["2026-12-01", 1, 0, 0, 0, 0, 0, 0],
+      },
+    },
+    box = { innerHTML: "" },
+    open = (en, get) => {
+      const context = {
+        locale: () => (en ? "en-US" : "pt-BR"),
+        num: String,
+        t: (pt, english) => (en ? english : pt),
+        ext: (url, text) => "<" + url + ">" + text,
+        Date,
+        $: () => box,
+        selected: { k: "city" },
+        detail: () => context.redrawn++,
+        redrawn: 0,
+        asked: [],
+        get: (url) => (context.asked.push(url), get()),
+      };
+      vm.createContext(context);
+      vm.runInContext(
+        code.slice(code.indexOf("let waterBook = null"), code.indexOf("function outageShare(")) +
+          ";this.show = waterTests",
+        context,
+      );
+      return context;
+    },
+    settle = () => new Promise((done) => setImmediate(done)),
+    en = open(true, async () => book),
+    pt = open(false, async () => book);
+  assert.match(en.show({ id: 3205309 }), /Loading…/);
+  en.show({ id: 3205309 });
+  assert.deepEqual(en.asked, ["/water-tests-br.json"], "one download at a time");
+  await settle();
+  assert.equal(en.redrawn, 1);
+  const vitoria = en.show({ id: 3205309 });
+  assert.match(vitoria, /15 of 352 samples positive for E. coli.*Last recorded test on December 4, 2026/);
+  assert.match(vitoria, /<details [^>]+><summary>View details<\/summary>.*December 12, 2025 – December 11, 2026/);
+  assert.match(vitoria, /Piped network · 3 of 312 samples.*Other supplies, including wells · 12 of 40/);
+  assert.match(vitoria, /recorded address · 14.*matching address · 4.*undetected in the next test · 3/);
+  assert.match(vitoria, /different sampling sites.*cannot establish whether your tap water is safe/);
+  assert.doesNotMatch(vitoria, /same place|was clean|usually routine/);
+  assert.match(en.show({ id: 1100015 }), /No E. coli tests in this period.*March 9, 2025/);
+  assert.doesNotMatch(en.show({ id: 1100015 }), /later test/);
+  assert.match(en.show({ id: 1100023 }), /0 of 1 sample positive for E. coli/);
+  assert.match(en.show({ id: 1100031 }), /No E. coli test on record since January 2025.*does not establish/);
+  pt.show({ id: 1 });
+  await settle();
+  assert.match(pt.show({ id: 1 }), /Nenhum teste de E. coli .*Isso não garante/);
+  assert.match(pt.show({ id: 3205309 }), /15 de 352 amostras com E. coli.*4 de dezembro de 2026.*Ver detalhes.*correspondente · 4.*teste seguinte · 3/);
+  for (const [bad, located, again, clean] of [[1,1,0,0],[1,1,1,1],[2,1,1,0],[5,5,0,0],[5,5,1,1],[5,5,3,0],[5,5,3,3]]) {
+    book.rows[1] = ["2026-12-01", 20, bad, 0, 0, located, again, clean];
+    const shown = en.show({ id: 1 });
+    assert(shown.includes("recorded address · " + located));
+    assert(shown.includes("matching address · " + again));
+    assert.equal(shown.includes("undetected in the next test · " + clean), again > 0);
+    assert(!shown.split("<details")[0].includes("matching address"));
+  }
+  delete book.rows[1];
+  const down = open(true, async () => {
+    throw Error("offline");
+  });
+  down.show({ id: 1 });
+  await settle();
+  assert.equal(box.innerHTML, "Unavailable right now.");
+  down.show({ id: 1 });
+  assert.equal(down.asked.length, 2, "it tries again when the panel is drawn again");
+});
+test("the bundled water tests cover known cities only and carry no address", async () => {
+  const cities = await (await request("cities.json")).json(),
+    book = await (await request("water-tests-br.json")).json(),
+    rows = Object.entries(book.rows);
+  assert.deepEqual(Object.keys(book).sort(), ["again", "from", "rows", "since", "to"]);
+  assert.deepEqual(Object.keys(book.again).sort(), ["other", "piped"]);
+  for (const pair of Object.values(book.again))
+    assert(pair.length === 2 && pair.every((share) => share > 0 && share < 100));
+  assert(rows.length > 4000 && Date.parse(book.to) - Date.parse(book.from) === 364 * 86400000);
+  for (const [id, row] of rows) {
+    assert(cities[id], id);
+    assert.equal(row.length, 8);
+    const [last, piped, pipedBad, other, otherBad, located, again, clean] = row;
+    assert.match(last, /^\d{4}-\d\d-\d\d$/);
+    assert(last <= book.to && last >= book.since + "-01-01");
+    assert([piped, pipedBad, other, otherBad, located, again, clean].every((n) => Number.isInteger(n) && n >= 0));
+    assert(pipedBad <= piped && otherBad <= other && clean <= again && again <= located && located <= pipedBad + otherBad, id);
+    assert.equal(piped + other > 0, last >= book.from, id);
+  }
+});
 test("the rain layer appears only after a first reading, never for the US and never from a late feed", async () => {
   const now = Date.now();
   const feed = (change) => ({

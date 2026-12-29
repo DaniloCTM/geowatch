@@ -83,6 +83,8 @@ With Brazil selected, the same menu offers **Weather warnings**: weather forecas
 
 A coastal wave overlay sits in the same menu, also off by default. For Brazil it draws a 72 hour model forecast at 47 points off the coast and lists the periods above 2.5 m, one of the Brazilian Navy's warning criteria. It is a forecast and never an official warning. For the United States, blue waves show the 72-hour forecast peak at 68 offshore locations. Amber and red show official High Surf Advisories and Warnings from the National Weather Service. Expand Coastal waves to browse those notices. Zoom in for the height, period and direction of each point, and select one for its chart. The overlay never triggers alerts or emails. See [criteria, limits and sources](docs/SOURCES.md#coastal-waves).
 
+With Brazil selected, the panel of a city also shows its **drinking water tests**: the day of the last *Escherichia coli* test on record, how many samples in the latest published 12-month period had the bacterium and how many have a later test at a matching address. It holds no address, and it never triggers alerts or emails. See [the source notes](docs/SOURCES.md#drinking-water-tests-in-brazilian-cities).
+
 ## Animated map
 
 Six original 36-frame Blender animations are served as WebP sheets. The map staggers playback and respects reduced motion. Zooming in reveals individual INPE satellite detections when the feed provides coordinates. Overlapping markers are thinned for legibility.

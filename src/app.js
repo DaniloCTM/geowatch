@@ -2931,6 +2931,77 @@
         .join("")
     );
   }
+  let waterBook = null,
+    waterState = "";
+  function needWaterTests() {
+    if (waterBook || waterState === "pending") return;
+    waterState = "pending";
+    get("/water-tests-br.json")
+      .then((book) => {
+        waterBook = book;
+        if (selected?.k === "city") detail();
+      })
+      .catch(() => {
+        waterState = "failed";
+        if (selected?.k === "city" && $("#waterTests"))
+          $("#waterTests").innerHTML = t("Indisponível agora.", "Unavailable right now.");
+      });
+  }
+  function waterTests(a) {
+    const day = (text) =>
+      new Date(text + "T12:00:00Z").toLocaleDateString(locale(), {
+        timeZone: "UTC",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    const title = '<h2 class="near">' + t("Qualidade da água", "Water quality") + '</h2>';
+    if (!waterBook) {
+      needWaterTests();
+      return title + '<p id="waterTests">' + t("Carregando…", "Loading…") + "</p>";
+    }
+    const row = waterBook.rows[a.id];
+    const [last, piped, pipedBad, other, otherBad, located, again, clean] = row || [];
+    const total = piped + other, positives = pipedBad + otherBad;
+    const count = (n, bad) => t(
+      num(bad) + " de " + num(n) + (n === 1 ? " amostra com E. coli" : " amostras com E. coli"),
+      num(bad) + " of " + num(n) + (n === 1 ? " sample positive for E. coli" : " samples positive for E. coli"),
+    );
+    const period = day(waterBook.from) + " – " + day(waterBook.to);
+    const summary = !row ? t(
+      "Nenhum teste de E. coli registrado desde janeiro de " + waterBook.since + ". Isso não garante que a água seja segura.",
+      "No E. coli test on record since January " + waterBook.since + ". This does not establish that the water is safe.",
+    ) : (total
+      ? "<b>" + count(total, positives) + "</b>"
+      : t("Nenhum teste de E. coli no período", "No E. coli tests in this period")) +
+      "<br>" + t("Último teste registrado em ", "Last recorded test on ") + day(last);
+    const lines = [period];
+    if (piped) lines.push(t("Rede de abastecimento · ", "Piped network · ") + count(piped, pipedBad));
+    if (other) lines.push(t("Outras fontes, como poços · ", "Other supplies, including wells · ") + count(other, otherBad));
+    if (located) {
+      lines.push(t(
+        "Amostras positivas com endereço registrado · ", "Positive samples with a recorded address · ",
+      ) + num(located) + "<br>" + t(
+        "Com teste posterior em endereço correspondente · ", "With a later test at a matching address · ",
+      ) + num(again) + (again ? "<br>" + t(
+        "Sem detecção de E. coli no teste seguinte · ", "E. coli undetected in the next test · ",
+      ) + num(clean) : ""));
+      if (again) lines.push(t(
+        "Endereços incompletos podem corresponder a pontos de coleta diferentes.",
+        "Incomplete addresses can match different sampling sites.",
+      ));
+    }
+    lines.push(t(
+      "Cada amostra vale para um local e uma data. Os resultados podem demorar e não indicam se a água da sua casa é segura.",
+      "Each sample represents one place and date. Results can be delayed and cannot establish whether your tap water is safe.",
+    ));
+    const open = $("#waterTests details")?.open && $("#waterTests details").dataset.city === String(a.id);
+    return title + '<div id="waterTests"><p>' + summary + '</p><details class="projection" data-city="' +
+      a.id + '"' + (open ? " open" : "") + '><summary>' + t("Ver detalhes", "View details") +
+      '</summary><p class="explain">' + lines.join('</p><p class="explain">') + "<br>" +
+      ext("https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos", t("Fonte: Sisagua", "Source: Sisagua")) +
+      "</p></details></div>";
+  }
   function outageShare(a) {
     return a.n > 0 && a.total >= a.n && Number.isFinite(a.total)
       ? a.n / a.total
@@ -5114,7 +5185,9 @@
           "</p>") +
       '<button class="text" id="coverage">' +
       t("Cobertura de energia", "Power coverage") +
-      "</button>";
+      "</button>" +
+      // Live reports come first. This is a yearly summary.
+      (!us && a.k === "city" && a.id ? waterTests(a) : "");
     if (us) $("#coverage").hidden = true;
     else $("#coverage").onclick = utilities;
     $("#back").onclick = clear;
@@ -5351,6 +5424,16 @@
         t(
           "avisos meteorológicos do Instituto Nacional de Meteorologia (INMET), lidos direto da fonte quando a camada está ligada. São previsões e não substituem os alertas da Defesa Civil.",
           "weather warnings from Brazil's National Institute of Meteorology (INMET), read straight from the source while the overlay is on. They are forecasts and do not replace civil defense alerts.",
+        ) +
+        "</p><p>" +
+        ext(
+          "https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos",
+          t("Qualidade da água", "Water quality"),
+        ) +
+        ": " +
+        t(
+          "amostras coletadas pela vigilância de saúde dos municípios e publicadas pelo Ministério da Saúde (Sisagua, CC BY). É uma cópia resumida por município, com o período no painel, e não guarda endereços. Não são alertas.",
+          "samples collected by city health departments and published by Brazil's Ministry of Health (Sisagua, CC BY). It is a summary by municipality, dated in the panel, and holds no address. They are not alerts.",
         ) +
         "</p><p>" +
         ext(
@@ -6621,7 +6704,7 @@
           ? t("Cidade não encontrada", "No city found")
           : t("Município não encontrado", "No municipality found")) +
         "</p>";
-    all("[data-city]").forEach(
+    all("#results [data-city]").forEach(
       (b) =>
         (b.onclick = () => {
           let id = b.dataset.city;

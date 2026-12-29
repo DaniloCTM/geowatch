@@ -29,6 +29,7 @@ for (let file of [
   "directory.json",
   "icon.svg",
   "municipal.json",
+  "water-tests-br.json",
   "reaches.json",
   "channels.json",
   "risk-sp.json",
