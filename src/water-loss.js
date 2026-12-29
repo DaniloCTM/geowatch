@@ -13,12 +13,17 @@
     row.untreated ? "#94a3b8" : steps.find(([from]) => row.stays >= from)[1];
   const parse = (body) => {
     const good = (value) => Number.isFinite(value) && value >= 0;
-    if (!Number.isInteger(body?.year) || !Array.isArray(body.rows) || !body.rows.length)
+    if (
+      !Number.isInteger(body?.year) ||
+      !body.regions?.length ||
+      body.regions.some(({ place, rows }) => !rows?.length || !place?.[0] || !place[1])
+    )
       throw Error("No cities in file");
-    for (const row of body.rows) {
+    for (const row of body.regions.flatMap(({ rows }) => rows)) {
       const { enters, passes, lost, published, stays } = row;
       if (
         !row.name ||
+        !row.utility ||
         ![enters, passes, lost, published, stays, row.liters, row.untreated].every(good) ||
         lost > enters - passes ||
         Math.abs((lost / enters) * 100 - published) > 0.2 ||
@@ -30,11 +35,10 @@
     }
     return {
       year: body.year,
-      place: body.place,
-      utility: body.utility,
-      rows: [...body.rows].sort(
-        (a, b) => !!a.untreated - !!b.untreated || b.stays - a.stays,
-      ),
+      regions: body.regions.map(({ place, rows }) => ({
+        place,
+        rows: [...rows].sort((a, b) => !!a.untreated - !!b.untreated || b.stays - a.stays),
+      })),
     };
   };
   // Even-odd rule on the outline, with points as latitude and longitude.
@@ -45,6 +49,12 @@
         return y > lat !== v > lat && lng < ((u - x) * (lat - y)) / (v - y) + x ? !odd : odd;
       }, false),
     );
+  // The region whose cities are closest to a point, on average.
+  const nearest = (regions, { lat, lng }) => {
+    const mean = (rows, i) => rows.reduce((sum, row) => sum + row.at[i], 0) / rows.length,
+      far = ({ rows }) => Math.hypot(mean(rows, 0) - lat, mean(rows, 1) - lng);
+    return regions.reduce((a, b) => (far(b) < far(a) ? b : a));
+  };
   const wait = (n) => Math.min(2 ** (n - 1), 15) * minute;
   const percent = (value, t, digits = 1) =>
     value.toLocaleString(t("pt-BR", "en-US"), {
@@ -56,7 +66,7 @@
     (value / 1000).toLocaleString(t("pt-BR", "en-US"), {
       maximumSignificantDigits: value >= 100000 ? 3 : 2,
     });
-  const describe = (row, t, utility = "Cesan") =>
+  const describe = (row, t) =>
     [
       t("Perda sobre a água que entra: ", "Loss of the water that enters: ") +
         percent(row.published, t),
@@ -77,8 +87,8 @@
       ),
       row.untreated &&
         t(
-          `Fora do ranking: a ${utility} informa aqui ${million(row.untreated, t)} milhões de m³ a mais de água produzida do que tratada. Essa diferença pode estar contada como perda.`,
-          `Not ranked: ${utility} reports ${million(row.untreated, t)} million m³ more water produced than treated here. That difference may be counted as lost.`,
+          `Fora do ranking: a ${row.utility} informa aqui ${million(row.untreated, t)} milhões de m³ a mais de água produzida do que tratada. Essa diferença pode estar contada como perda.`,
+          `Not ranked: ${row.utility} reports ${million(row.untreated, t)} million m³ more water produced than treated here. That difference may be counted as lost.`,
         ),
     ].filter(Boolean);
   // A loss in a shared pipe can be counted in either city; the total does not change with it.
@@ -105,11 +115,13 @@
       )
     );
   };
-  const caution = (utility, t) =>
-    t(
-      `Dado anual informado pela ${utility} ao governo federal, não uma leitura ao vivo. Perda soma vazamentos e água usada sem registro.`,
-      `Yearly figures reported by ${utility} to the federal government, not a live reading. Loss adds leaks and water used but not recorded.`,
+  const caution = (rows, t) => {
+    const names = [...new Set(rows.map((row) => row.utility))].join(", ") || t("cada empresa", "each utility");
+    return t(
+      `Dado anual informado ao governo federal por ${names}, não uma leitura ao vivo. Perda soma vazamentos e água usada sem registro.`,
+      `Yearly figures reported to the federal government by ${names}, not a live reading. Loss adds leaks and water used but not recorded.`,
     );
+  };
   const label = ({ year, rows, failed }, t) =>
     year
       ? rows.length + t(" cidades · dados de ", " cities · data for ") + year
@@ -166,7 +178,8 @@
       group = L.layerGroup().addTo(map),
       node = document.createElement("div"),
       shapes = new Map();
-    let data = { rows: [], year: 0 },
+    let data = { regions: [], year: 0 },
+      region = { rows: [] },
       fails = 0,
       picked = null,
       drawn = "",
@@ -187,8 +200,11 @@
       fillColor: color(row),
       fillOpacity: row.untreated ? 0.4 : 0.6,
     });
+    const title = () =>
+      t("Perda de água", "Water loss") + (region.place ? " " + t(...region.place) : "");
     function select(row) {
       picked = row;
+      region = data.regions.find(({ rows }) => rows.includes(row));
       for (const [other, { shape }] of shapes) shape.setStyle(outline(other));
       shapes.get(row).shape.bringToFront();
       render();
@@ -196,7 +212,7 @@
     function draw() {
       group.clearLayers();
       shapes.clear();
-      for (const row of data.rows) {
+      for (const row of data.regions.flatMap(({ rows }) => rows)) {
         const shape = L.polygon(
           row.rings.map((ring) => [ring]),
           { pane: "waterloss", renderer: canvas, interactive: false, ...outline(row) },
@@ -231,29 +247,40 @@
       for (const [row, { mark }] of shapes) mark.setIcon(icon(row));
     }
     function pick({ latlng }) {
-      const row = data.rows.find((r) => inside(r, latlng));
+      const row = [...shapes.keys()].find((r) => inside(r, latlng));
       if (row) select(row);
+    }
+    // The panel follows the map to the closest region.
+    function follow() {
+      if (data.regions.length < 2) return;
+      const next = nearest(data.regions, map.getCenter());
+      if (next === region) return;
+      const left = picked;
+      region = next;
+      picked = null;
+      shapes.get(left)?.shape.setStyle(outline(left));
+      render();
     }
     function render() {
       if (!node.isConnected) return;
-      const [title, state, list, facts, more, note] = node.children,
+      const [head, state, list, facts, more, note] = node.children,
         put = (line, text) => {
           if (line.textContent !== text) line.textContent = text;
         };
-      put(title, t("Perda de água na Grande Vitória", "Water loss in Greater Vitória"));
-      put(state, label({ ...data, failed: fails > 0 }, t));
-      const html = data.year ? table(data.rows, { t, esc }) : "";
+      put(head, title());
+      put(state, label({ year: data.year, rows: region.rows, failed: fails > 0 }, t));
+      const html = data.year ? table(region.rows, { t, esc }) : "";
       if (list.html !== html) list.innerHTML = list.html = html;
-      put(facts, picked ? [picked.name, ...describe(picked, t, data.utility)].join("\n") : "");
+      put(facts, picked ? [picked.name, ...describe(picked, t)].join("\n") : "");
       node.classList.toggle("chosen", !!picked);
       more.hidden = !data.year;
       put(more, t("Comparar cidades", "Compare cities"));
-      put(note, caution(data.utility || "Cesan", t));
+      put(note, caution(region.rows, t));
       put(node.querySelector("u"), t("Fonte: SINISA", "Source: SINISA"));
       if (data.year) write();
     }
     function show() {
-      const area = bounds(data.rows);
+      const area = bounds(region.rows);
       if (map.getZoom() < 9 || !map.getBounds().intersects(area))
         map.fitBounds(area, {
           // On a phone the panel covers the top left corner.
@@ -269,6 +296,7 @@
         });
         if (!response.ok) throw Error("HTTP " + response.status);
         data = parse(await response.json());
+        region = nearest(data.regions, map.getCenter());
         draw();
         // After a retry the reader may be looking elsewhere.
         if (!fails) show();
@@ -281,16 +309,17 @@
     }
     const choose = ({ target }) => {
       const id = target.closest("tr")?.dataset.city,
-        row = data.rows.find((r) => String(r.id) === id);
+        row = region.rows.find((r) => String(r.id) === id);
       if (row) select(row);
       return row;
     };
     function explain() {
-      const most = data.rows.reduce((a, b) =>
-        b.stays - b.published > a.stays - a.published ? b : a,
-      );
+      const { rows } = region,
+        most = rows.reduce((a, b) =>
+          b.stays - b.published > a.stays - a.published ? b : a,
+        );
       dialog(
-        t("Perda de água na Grande Vitória", "Water loss in Greater Vitória"),
+        title(),
         "<p>" +
           esc(
             t(
@@ -306,13 +335,13 @@
             ),
           ) +
           '</p><div id="waterLossList">' +
-          table(data.rows, { t, esc }, true) +
+          table(rows, { t, esc }, true) +
           "</div><p>" +
-          esc(together(data.rows, t)) +
+          esc(together(rows, t)) +
           "</p><p>" +
-          data.rows
+          rows
             .filter((row) => row.untreated)
-            .map((row) => esc(row.name + ". " + describe(row, t, data.utility).at(-1)))
+            .map((row) => esc(row.name + ". " + describe(row, t).at(-1)))
             .join("</p><p>") +
           "</p><p>" +
           esc(
@@ -322,7 +351,7 @@
             ),
           ) +
           "</p><p>" +
-          esc(caution(data.utility, t)) +
+          esc(caution(rows, t)) +
           "</p>",
       );
       document.querySelector("#waterLossList").onclick = (event) => {
@@ -335,6 +364,7 @@
     node.children[2].onclick = choose;
     node.children[4].onclick = explain;
     map.on("zoomend", write);
+    map.on("moveend", follow);
     map.on("click", pick);
     render();
     load();
@@ -344,6 +374,7 @@
         stop.abort();
         clearTimeout(timer);
         map.off("zoomend", write);
+        map.off("moveend", follow);
         map.off("click", pick);
         group.remove();
         canvas.remove();
@@ -357,6 +388,7 @@
     describe,
     inside,
     label,
+    nearest,
     parse,
     percent,
     table,

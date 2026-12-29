@@ -11,10 +11,10 @@ RATIOS = dict(IAG2013=28.85, IAG2015=874.4)
 
 class WaterLossChecks(unittest.TestCase):
     def test_the_same_loss_is_read_over_what_enters_and_over_what_stays(self):
-        row = city("3201308", "Cariacica", VOLUMES, RATIOS)
+        row = city("3201308", "Cariacica", "U", VOLUMES, RATIOS)
         self.assertEqual((row["lost"], row["published"], row["stays"]), (30, 28.8, 63.8))
         self.assertEqual((row["liters"], row["untreated"]), (874, 0))
-        alone = city("1", "A", VOLUMES | dict(GTA1203=0.0, GTA1211=73.0), RATIOS)
+        alone = city("1", "A", "U", VOLUMES | dict(GTA1203=0.0, GTA1211=73.0), RATIOS)
         self.assertEqual(alone["published"], alone["stays"])
 
     def test_a_figure_that_does_not_give_the_published_loss_stops_the_build(self):
@@ -29,12 +29,17 @@ class WaterLossChecks(unittest.TestCase):
             ({k: v * 1000 for k, v in VOLUMES.items() if k != "GTA0003"} | dict(GTA0003=94.0), RATIOS),
         ):
             with self.assertRaises(ValueError):
-                city("1", "A", volumes, ratios)
+                city("1", "A", "U", volumes, ratios)
+
+    def test_a_city_that_buys_all_its_water_may_leave_the_treated_volumes_blank(self):
+        bought = VOLUMES | dict(GTA1001=0.0, GTA1002=None, GTA1003=None, GTA1009=104.0)
+        row = city("1", "A", "U", bought, RATIOS)
+        self.assertEqual((row["enters"], row["lost"], row["untreated"]), (104, 30, 0))
 
     def test_untreated_water_marks_the_city(self):
-        row = city("1", "A", VOLUMES | dict(GTA1002=76.0, GTA1003=4.0), RATIOS)
+        row = city("1", "A", "U", VOLUMES | dict(GTA1002=76.0, GTA1003=4.0), RATIOS)
         self.assertEqual(row["untreated"], 20)
-        self.assertEqual(city("1", "A", VOLUMES | dict(GTA1002=99.5), RATIOS)["untreated"], 0)
+        self.assertEqual(city("1", "A", "U", VOLUMES | dict(GTA1002=99.5), RATIOS)["untreated"], 0)
 
     def test_the_columns_are_found_by_code_and_every_city_must_be_there_once(self):
         rows = [{"E": "Data de publicação: 18/12/2026"}, {"A": "IBGE", "C": "X1", "D": "X2"}, {"A": 11.0, "C": 5.0}, {"A": "22", "D": 7.0}]
@@ -61,11 +66,12 @@ class WaterLossChecks(unittest.TestCase):
 
     def test_the_outline_drops_far_islands_and_gives_a_middle_point(self):
         square = [[-40.0, -20.0], [-40.0, -21.0], [-41.0, -21.0], [-41.0, -20.0]]
-        island = [[x + 11, y] for x, y in square]
-        mesh = dict(features=[dict(geometry=dict(type="MultiPolygon", coordinates=[[island], [square]]))])
+        island = [[-29.0 + x / 10, y] for x, y in square]
+        near = [[x + 0.5, y] for x, y in square[:3]]
+        mesh = dict(features=[dict(geometry=dict(type="MultiPolygon", coordinates=[[island], [square], [near]]))])
         shape = outline(mesh)
         self.assertEqual(shape["at"], [-20.5, -40.5])
-        self.assertEqual(shape["rings"], [[[y, x] for x, y in square]])
+        self.assertEqual(shape["rings"], [[[y, x] for x, y in ring] for ring in (square, near)])
 
 
 if __name__ == "__main__":

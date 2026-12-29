@@ -132,6 +132,8 @@ The basemap menu for Brazil has an optional overlay of water loss in the seven c
 
 Run `python3 scripts/water_loss.py` to build the file again. It downloads the workbooks (24 MB) and needs only the Python standard library.
 
+**To add a region**, add its name, utilities and IBGE city codes to `REGIONS` in that script and run it. It reads 5,076 of the 5,272 cities in the workbooks of 2025, and stops at one whose figures are blank or do not add up. Each region has its own table and order, a region can have several utilities, and the panel follows the map to the closest one. Then describe it here, in the README, in `sources()` of [app.js](../src/app.js) and in [topics.mjs](../scripts/search/topics.mjs), which today name only Greater Vitória.
+
 ## INMET warnings
 
 The National Institute of Meteorology publishes forecasts of dangerous weather by area. The browser reads [`avisos/ativos`](https://apiprevmet3.inmet.gov.br/avisos/ativos) directly, without cookies or a referrer, and only while the overlay is on.

@@ -2,8 +2,8 @@
 
 Usage: python3 scripts/water_loss.py [SINISA_Planilhas_Agua_2025.zip]
 
-src/water-loss-br.json holds, for the seven cities of Greater Vitória, the
-yearly volumes that the utility reports to SINISA, the federal sanitation
+src/water-loss-br.json holds, for the cities of each region in REGIONS, the
+yearly volumes that the utilities report to SINISA, the federal sanitation
 information system, and two ways of reading the same loss:
 
 - published: the federal indicator IAG2013, loss over all the water that enters
@@ -11,7 +11,8 @@ information system, and two ways of reading the same loss:
 - stays: the same loss over the water that stays in the city.
 
 A city where the water produced exceeds the water treated is marked, and the
-page leaves it out of the order. Without a file name the script downloads it.
+page leaves it out of the order. To add a region, add it to REGIONS and run this
+again. It stops at a city whose figures are blank or do not add up. Without a file name the script downloads it.
 City outlines come from IBGE. It needs only the Python standard library.
 """
 
@@ -34,15 +35,23 @@ MESH = (
     "https://servicodados.ibge.gov.br/api/v3/malhas/municipios/{}"
     "?formato=application/vnd.geo%2Bjson&qualidade=intermediaria"
 )
-CITIES = {
-    "3201308": "Cariacica",
-    "3202207": "Fundão",
-    "3202405": "Guarapari",
-    "3205002": "Serra",
-    "3205101": "Viana",
-    "3205200": "Vila Velha",
-    "3205309": "Vitória",
-}
+# "in" the region, in Portuguese and English, and its cities by utility and IBGE code.
+REGIONS = [
+    dict(
+        place=["na Grande Vitória", "in Greater Vitória"],
+        cities={
+            "Cesan": {
+                "3201308": "Cariacica",
+                "3202207": "Fundão",
+                "3202405": "Guarapari",
+                "3205002": "Serra",
+                "3205101": "Viana",
+                "3205200": "Vila Velha",
+                "3205309": "Vitória",
+            },
+        },
+    ),
+]
 # 1,000 m³ a year: produced, treated, disinfected only, bought, passed on,
 # authorized but not billed, used by customers. The last one counts connections.
 VOLUMES = ["GTA1001", "GTA1002", "GTA1003", "GTA1009", "GTA1203", "GTA1207", "GTA1211", "GTA0003"]
@@ -102,8 +111,11 @@ def table(rows, codes, cities):
     return day, found
 
 
-def city(code, name, volumes, ratios):
+def city(code, name, utility, volumes, ratios):
     """Compute both percentages and check the loss against the published figures."""
+    if volumes["GTA1001"] == 0:
+        # A city that buys all its water leaves the treated volumes blank.
+        volumes = {k: 0.0 if v is None and k in ("GTA1002", "GTA1003") else v for k, v in volumes.items()}
     if blank := [k for k, v in (volumes | ratios).items() if not isinstance(v, float) or v < 0]:
         raise ValueError(f"{name}: blank or negative figures: {blank}")
     enters, passes = volumes["GTA1001"] + volumes["GTA1009"], volumes["GTA1203"]
@@ -120,6 +132,7 @@ def city(code, name, volumes, ratios):
     return dict(
         id=int(code),
         name=name,
+        utility=utility,
         enters=round(enters),
         passes=round(passes),
         lost=round(lost),
@@ -136,9 +149,10 @@ def outline(mesh):
     shapes = geometry["coordinates"]
     if geometry["type"] == "Polygon":
         shapes = [shapes]
-    # The capital also holds an island 1,100 km offshore. Keep only the mainland.
-    rings = [[(y, x) for x, y in shape[0]] for shape in shapes if shape[0][0][0] < -39]
+    rings = [[(y, x) for x, y in shape[0]] for shape in shapes]
     largest = max(rings, key=area)
+    # Vitória also holds an island 1,100 km offshore. Keep what is within a degree.
+    rings = [ring for ring in rings if max(abs(a - b) for a, b in zip(ring[0], largest[0])) < 1]
     pairs = list(zip(largest, largest[1:] + largest[:1]))
     total = 6 * area(largest, signed=True)
     middle = [
@@ -169,18 +183,24 @@ def main():
                 raise ValueError(f"expected one workbook for {ending}, found {len(names)}")
             return cells(files.read(names[0]))
 
-        published, volumes = table(book("Gestão Técnica de Água"), VOLUMES, CITIES)
-        _, ratios = table(book("Indicadores"), RATIOS, CITIES)
-    rows = [
-        city(code, name, volumes[code], ratios[code]) | outline(json.loads(read(MESH.format(code))))
-        for code, name in CITIES.items()
-    ]
-    rows.sort(key=lambda row: (row["untreated"] > 0, -row["stays"]))
-    result = dict(year=YEAR, published=published, place="Grande Vitória", utility="Cesan", rows=rows)
+        wanted = {code for region in REGIONS for group in region["cities"].values() for code in group}
+        published, volumes = table(book("Gestão Técnica de Água"), VOLUMES, wanted)
+        _, ratios = table(book("Indicadores"), RATIOS, wanted)
+    regions = []
+    for region in REGIONS:
+        rows = [
+            city(code, name, utility, volumes[code], ratios[code])
+            | outline(json.loads(read(MESH.format(code))))
+            for utility, group in region["cities"].items()
+            for code, name in group.items()
+        ]
+        rows.sort(key=lambda row: (row["untreated"] > 0, -row["stays"]))
+        regions.append(dict(place=region["place"], rows=rows))
+        for row in rows:
+            print(row["name"], row["published"], row["stays"], row["liters"], row["untreated"])
+    result = dict(year=YEAR, published=published, regions=regions)
     path = SRC / "water-loss-br.json"
     path.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
-    for row in rows:
-        print(row["name"], row["published"], row["stays"], row["liters"], row["untreated"])
 
 
 if __name__ == "__main__":
