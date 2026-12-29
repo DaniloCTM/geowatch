@@ -3676,6 +3676,88 @@ async function rainPage({
     },
   };
 }
+test("a Brazilian city shows its last water test, the failures and the later tests, and says when there is none", async () => {
+  const code = await fs.readFile("src/app.js", "utf8"),
+    book = {
+      since: 2025,
+      from: "2025-12-12",
+      to: "2026-12-11",
+      rows: {
+        3205309: ["2026-12-04", 312, 3, 40, 12, 14, 4],
+        1100015: ["2025-03-09", 0, 0, 0, 0, 0, 0],
+        1100023: ["2026-12-01", 1, 0, 0, 0, 0, 0],
+      },
+    },
+    box = { innerHTML: "" },
+    open = (en, get) => {
+      const context = {
+        locale: () => (en ? "en-US" : "pt-BR"),
+        num: String,
+        t: (pt, english) => (en ? english : pt),
+        ext: (url, text) => "<" + url + ">" + text,
+        Date,
+        $: () => box,
+        selected: { k: "city" },
+        detail: () => context.redrawn++,
+        redrawn: 0,
+        asked: [],
+        get: (url) => (context.asked.push(url), get()),
+      };
+      vm.createContext(context);
+      vm.runInContext(
+        code.slice(code.indexOf("let waterBook = null"), code.indexOf("function outageShare(")) +
+          ";this.show = waterTests",
+        context,
+      );
+      return context;
+    },
+    settle = () => new Promise((done) => setImmediate(done)),
+    en = open(true, async () => book),
+    pt = open(false, async () => book);
+  assert.match(en.show({ id: 3205309 }), /Loading…/);
+  en.show({ id: 3205309 });
+  assert.deepEqual(en.asked, ["/water-tests-br.json"], "one download at a time");
+  await settle();
+  assert.equal(en.redrawn, 1);
+  const vitoria = en.show({ id: 3205309 });
+  assert.match(vitoria, /Last test: December 4, 2026<\/b><br>From December 12, 2025 to December 11, 2026:/);
+  assert.match(vitoria, /Piped network: 312 samples, 3 with the bacterium<br>Other supplies, such as wells: 40 samples, 12 with/);
+  assert.match(vitoria, /tested again at the same address, so far: 4 of 14/);
+  assert.match(vitoria, /not the share of unsafe taps/);
+  assert.match(en.show({ id: 1100015 }), /March 9, 2025.*no test on record/);
+  assert.doesNotMatch(en.show({ id: 1100015 }), /tested again at/);
+  assert.match(en.show({ id: 1100023 }), /1 sample, none with the bacterium</);
+  assert.match(en.show({ id: 1100031 }), /No test on record since January 2025\. That does not mean the water is safe/);
+  pt.show({ id: 1 });
+  await settle();
+  assert.match(pt.show({ id: 1 }), /Isso não quer dizer que a água é segura/);
+  assert.match(pt.show({ id: 3205309 }), /4 de dezembro de 2026.*no mesmo endereço, até agora: 4 de 14/);
+  const down = open(true, async () => {
+    throw Error("offline");
+  });
+  down.show({ id: 1 });
+  await settle();
+  assert.equal(box.innerHTML, "Unavailable right now.");
+  down.show({ id: 1 });
+  assert.equal(down.asked.length, 2, "it tries again when the panel is drawn again");
+});
+test("the bundled water tests cover known cities only and carry no address", async () => {
+  const cities = await (await request("cities.json")).json(),
+    book = await (await request("water-tests-br.json")).json(),
+    rows = Object.entries(book.rows);
+  assert.deepEqual(Object.keys(book).sort(), ["from", "rows", "since", "to"]);
+  assert(rows.length > 4000 && Date.parse(book.to) - Date.parse(book.from) === 364 * 86400000);
+  for (const [id, row] of rows) {
+    assert(cities[id], id);
+    assert.equal(row.length, 7);
+    const [last, piped, pipedBad, other, otherBad, located, again] = row;
+    assert.match(last, /^\d{4}-\d\d-\d\d$/);
+    assert(last <= book.to && last >= book.since + "-01-01");
+    assert([piped, pipedBad, other, otherBad, located, again].every((n) => Number.isInteger(n) && n >= 0));
+    assert(pipedBad <= piped && otherBad <= other && again <= located && located <= pipedBad + otherBad, id);
+    assert.equal(piped + other > 0, last >= book.from, id);
+  }
+});
 test("the rain layer appears only after a first reading, never for the US and never from a late feed", async () => {
   const now = Date.now();
   const feed = (change) => ({

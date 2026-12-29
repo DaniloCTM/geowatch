@@ -28,6 +28,7 @@ for (let file of [
   "directory.json",
   "icon.svg",
   "municipal.json",
+  "water-tests-br.json",
   "reaches.json",
   "channels.json",
   "risk-sp.json",
@@ -100,7 +101,7 @@ for (const path of Object.keys(assets)) {
   }
   fs.copyFileSync(
     "src/" + name,
-    output + "/" + (name === "app.js" ? "geowatch-v36.js" : name),
+    output + "/" + (name === "app.js" ? "geowatch-v37.js" : name),
   );
 }
 // Keep the last HTML release usable while caches roll over.

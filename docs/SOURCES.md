@@ -230,6 +230,21 @@ More than 50 malformed gauges fail the whole run, as do an answer above 4 MB, mo
 
 It means attribution without derivatives. This is the portal’s standard footer and does not say whether it reaches the data service. Article 4 of [Decree 8,777 of 2016](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2016/decreto/d8777.htm) makes data published by the federal executive free to use.
 
+## Drinking water tests in Brazilian cities
+
+The panel of a Brazilian city shows the tests for *Escherichia coli* in its drinking water. It joins [the first analysis](https://github.com/orgs/Tokens4Humanity/discussions/17) and [its follow-up on repeated tests](https://github.com/orgs/Tokens4Humanity/discussions/17#discussioncomment-20867183). It is not a map layer and never feeds alerts or emails.
+
+- **Source.** The surveillance files of [Sisagua](https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos), published by the Ministry of Health with one row per result. The catalog lists them as CC BY. City health departments collect the samples and type in the results.
+- **What is shown.** The day of the last sample on record since January of the previous year. For the 365 days that end at the newest sample in the files: samples from the piped network, samples from other supplies and how many had the bacterium. Of the failed samples with a written address, how many have a later test at the same place.
+- **No address leaves the script.** [water_tests.py](../scripts/water_tests.py) compares addresses in memory to match two samples. The bundled file holds only the municipality code, one date and six counts. A test checks this.
+- **Same place** means the same municipality, supply and written address, ignoring accents, punctuation and capitals. Many addresses are vague, so some matches are missed and a few may join two places. The later test is on another day, because samples of the same day are not a new visit.
+- **Few repeats do not prove that nobody tested again.** The federal rule makes the supplier repeat the test after a failure in its own control, and those results are not in these files. A sample that failed in recent weeks may still get its new test.
+- **Not a share of unsafe taps.** Health departments choose where to sample, and may go where they suspect a problem.
+- **No test on record is not a clean result.** The panel says so. The results of a city may also be missing for another reason.
+- **The copy.** Built on 29 December 2026 from the files of 2025 and 2026, both read that day. The panel shows the period. In the 365 days up to 15 December 2026 it has 583,146 samples, 39,370 of them with the bacterium. Of the 38,332 failed samples with an address, 11,758 have a later test there. 5,202 of the 5,571 municipalities have a test on record since January 2025, and 369 have none.
+
+Run `python3 scripts/water_tests.py` to build it again. It downloads two files of about 200 MB each, takes a few minutes and needs only the Python standard library.
+
 ## Postal lookups
 
 Brazilian CEP searches prefer [AwesomeAPI](https://docs.awesomeapi.com.br/api-cep) and fall back to [BrasilAPI](https://brasilapi.com.br/docs) and [ViaCEP](https://viacep.com.br/). A missing or implausible coordinate falls back to the IBGE municipality’s reference point. US five-digit ZIP searches use [Zippopotam.us](https://www.zippopotam.us/). Lookup data can be incomplete or out of date. The result is a suggested point, sometimes a whole city’s center. The user can adjust it by up to 15 km. ZIP+4, individual premises and mail deliverability are outside this lookup.

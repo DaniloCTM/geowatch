@@ -2892,6 +2892,82 @@
         .join("")
     );
   }
+  let waterBook = null,
+    waterState = "";
+  function needWaterTests() {
+    if (waterBook || waterState === "pending") return;
+    waterState = "pending";
+    get("/water-tests-br.json")
+      .then((book) => {
+        waterBook = book;
+        if (selected?.k === "city") detail();
+      })
+      .catch(() => {
+        waterState = "failed";
+        if (selected?.k === "city" && $("#waterTests"))
+          $("#waterTests").innerHTML = t("Indisponível agora.", "Unavailable right now.");
+      });
+  }
+  function waterTests(a) {
+    const day = (text) =>
+      new Date(text + "T12:00:00Z").toLocaleDateString(locale(), {
+        timeZone: "UTC",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    const count = (n, bad) =>
+      num(n) +
+      (n === 1 ? t(" amostra, ", " sample, ") : t(" amostras, ", " samples, ")) +
+      (bad ? num(bad) : t("nenhuma", "none")) +
+      t(" com a bactéria", " with the bacterium");
+    const answer = () => {
+      const row = waterBook.rows[a.id];
+      if (!row)
+        return t(
+          `Nenhum teste registrado desde janeiro de ${waterBook.since}. Isso não quer dizer que a água é segura.`,
+          `No test on record since January ${waterBook.since}. That does not mean the water is safe.`,
+        );
+      const [last, piped, pipedBad, other, otherBad, located, again] = row,
+        lines = [
+          "<b>" + t("Último teste: ", "Last test: ") + day(last) + "</b>",
+          t("De ", "From ") + day(waterBook.from) + t(" a ", " to ") + day(waterBook.to) + ":",
+        ];
+      if (piped)
+        lines.push(t("Rede de abastecimento: ", "Piped network: ") + count(piped, pipedBad));
+      if (other)
+        lines.push(
+          t("Outras fontes, como poços: ", "Other supplies, such as wells: ") +
+            count(other, otherBad),
+        );
+      if (!piped && !other) lines.push(t("nenhum teste registrado", "no test on record"));
+      if (located)
+        lines.push(
+          t(
+            `Com a bactéria e testadas de novo no mesmo endereço, até agora: ${num(again)} de ${num(located)}`,
+            `With the bacterium and tested again at the same address, so far: ${num(again)} of ${num(located)}`,
+          ),
+        );
+      return lines.join("<br>");
+    };
+    if (!waterBook) needWaterTests();
+    return (
+      '<h2 class="near">' +
+      t("Testes da água de beber", "Drinking water tests") +
+      '</h2><p id="waterTests">' +
+      (waterBook ? answer() : t("Carregando…", "Loading…")) +
+      "</p><p><small>" +
+      t(
+        "Testes de Escherichia coli, bactéria que indica contaminação por fezes. A vigilância do município escolhe onde coletar, então isto não é a parte das torneiras com problema. Os testes da empresa de água não entram: ela pode ter testado de novo sem aparecer aqui. ",
+        "Tests for Escherichia coli, a bacterium that signals contamination by feces. The city health department chooses where to sample, so this is not the share of unsafe taps. Tests by the water supplier are not included: it may have tested again without that showing here. ",
+      ) +
+      ext(
+        "https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos",
+        t("Fonte: Sisagua", "Source: Sisagua"),
+      ) +
+      "</small></p>"
+    );
+  }
   function outageShare(a) {
     return a.n > 0 && a.total >= a.n && Number.isFinite(a.total)
       ? a.n / a.total
@@ -5021,6 +5097,7 @@
             "</button>";
     }
     if (!us && a.k === "city") body += rainNear(a);
+    if (!us && a.k === "city" && a.id) body += waterTests(a);
     if (late(a.key))
       header +=
         '<p class="archive">' +
@@ -5299,6 +5376,16 @@
         t(
           "avisos meteorológicos do Instituto Nacional de Meteorologia (INMET), lidos direto da fonte quando a camada está ligada. São previsões e não substituem os alertas da Defesa Civil.",
           "weather warnings from Brazil's National Institute of Meteorology (INMET), read straight from the source while the overlay is on. They are forecasts and do not replace civil defense alerts.",
+        ) +
+        "</p><p>" +
+        ext(
+          "https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos",
+          t("Testes da água de beber", "Drinking water tests"),
+        ) +
+        ": " +
+        t(
+          "amostras coletadas pela vigilância de saúde dos municípios e publicadas pelo Ministério da Saúde (Sisagua, CC BY). É uma cópia resumida por município, com o período no painel, e não guarda endereços. Não são alertas.",
+          "samples collected by city health departments and published by Brazil's Ministry of Health (Sisagua, CC BY). It is a summary by municipality, dated in the panel, and holds no address. They are not alerts.",
         ) +
         "</p><p>" +
         ext(
