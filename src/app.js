@@ -5097,7 +5097,6 @@
             "</button>";
     }
     if (!us && a.k === "city") body += rainNear(a);
-    if (!us && a.k === "city" && a.id) body += waterTests(a);
     if (late(a.key))
       header +=
         '<p class="archive">' +
@@ -5139,7 +5138,9 @@
           "</p>") +
       '<button class="text" id="coverage">' +
       t("Cobertura de energia", "Power coverage") +
-      "</button>";
+      "</button>" +
+      // Live reports come first. This is a yearly summary.
+      (!us && a.k === "city" && a.id ? waterTests(a) : "");
     if (us) $("#coverage").hidden = true;
     else $("#coverage").onclick = utilities;
     $("#back").onclick = clear;
