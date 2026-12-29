@@ -7807,6 +7807,22 @@ test("the bundled water loss gives both percentages and keeps the doubtful city 
   ])
     assert.throws(() => parse({ ...body, rows: [{ ...first, ...wrong }] }), /Unreadable/);
 });
+test("the cities together lose the same share wherever a shared pipe is counted", async () => {
+  const { parse, together } = await waterLossModule(),
+    { rows } = parse(await (await request("water-loss-br.json")).json()),
+    en = (_, e) => e,
+    city = (name, enters, passes, lost, untreated = 0) => ({ name, enters, passes, lost, untreated });
+  assert.match(
+    together(rows, en),
+    /^Together, the 7 cities lose 43\.0% of the water that stays in them: 100 of 233 million m³ a year\..* The doubt about Serra leaves the total between 39% and 45%\.$/,
+  );
+  assert.match(together(rows, (p) => p), /perdem 43,0% .* entre 39% e 45%\.$/);
+  // Ten units lost on the way, counted in the first city and then in the second.
+  const first = [city("A", 100, 40, 30), city("B", 40, 0, 10)],
+    second = [city("A", 100, 50, 20), city("B", 50, 0, 20)];
+  assert.equal(together(first, en), together(second, en));
+  assert.match(together(first, en), /lose 40\.0% .* is counted in\.$/);
+});
 test("a click on the water loss map finds the city under it", async () => {
   const { inside } = await waterLossModule(),
     { rows } = await (await request("water-loss-br.json")).json(),

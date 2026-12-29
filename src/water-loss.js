@@ -81,6 +81,30 @@
           `Not ranked: ${utility} reports ${million(row.untreated, t)} million m³ more water produced than treated here. That difference may be counted as lost.`,
         ),
     ].filter(Boolean);
+  // A loss in a shared pipe can be counted in either city; the total does not change with it.
+  const together = (rows, t) => {
+    const sum = (list, value) => list.reduce((all, row) => all + value(row), 0),
+      lost = (list) => sum(list, (row) => row.lost),
+      stays = (list) => sum(list, (row) => row.enters - row.passes),
+      share = (list, less = 0) => ((lost(list) - less) / (stays(list) - less)) * 100,
+      doubtful = rows.filter((row) => row.untreated),
+      clear = rows.filter((row) => !row.untreated),
+      text = t(
+        `As ${rows.length} cidades juntas perdem ${percent(share(rows), t)} da água que fica nelas: ${million(lost(rows), t)} de ${million(stays(rows), t)} milhões de m³ por ano. O total é o mesmo, seja qual for a cidade em que se conta a perda dos canos que as ligam.`,
+        `Together, the ${rows.length} cities lose ${percent(share(rows), t)} of the water that stays in them: ${million(lost(rows), t)} of ${million(stays(rows), t)} million m³ a year. The total is the same whichever city the loss in the pipes between them is counted in.`,
+      );
+    if (!doubtful.length || !clear.length) return text;
+    // Either the untreated water was not lost, or the city is left out.
+    const ends = [share(rows, sum(doubtful, (row) => row.untreated)), share(clear)].sort((a, b) => a - b),
+      names = doubtful.map((row) => row.name).join(", ");
+    return (
+      text +
+      t(
+        ` A dúvida sobre ${names} deixa o total entre ${percent(ends[0], t, 0)} e ${percent(ends[1], t, 0)}.`,
+        ` The doubt about ${names} leaves the total between ${percent(ends[0], t, 0)} and ${percent(ends[1], t, 0)}.`,
+      )
+    );
+  };
   const caution = (utility, t) =>
     t(
       `Dado anual informado pela ${utility} ao governo federal, não uma leitura ao vivo. Perda soma vazamentos e água usada sem registro.`,
@@ -284,6 +308,8 @@
           '</p><div id="waterLossList">' +
           table(data.rows, { t, esc }, true) +
           "</div><p>" +
+          esc(together(data.rows, t)) +
+          "</p><p>" +
           data.rows
             .filter((row) => row.untreated)
             .map((row) => esc(row.name + ". " + describe(row, t, data.utility).at(-1)))
@@ -334,6 +360,7 @@
     parse,
     percent,
     table,
+    together,
     wait,
   });
 })();
