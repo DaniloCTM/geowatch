@@ -231,7 +231,12 @@
     function show() {
       const area = bounds(data.rows);
       if (map.getZoom() < 9 || !map.getBounds().intersects(area))
-        map.fitBounds(area, { padding: [20, 20], animate: false });
+        map.fitBounds(area, {
+          // On a phone the panel covers the top left corner.
+          paddingTopLeft: [map.getSize().x < 500 ? 120 : 20, 20],
+          paddingBottomRight: [20, 20],
+          animate: false,
+        });
     }
     async function load() {
       try {

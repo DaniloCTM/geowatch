@@ -798,6 +798,7 @@ footer .line button {
 #waterloss th button,
 #waterLossList th button {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   text-align: left;
@@ -825,7 +826,6 @@ footer .line button {
 }
 #waterLossList th button {
   min-height: 44px;
-  white-space: nowrap;
   font-weight: 600;
 }
 .water-share b {
@@ -868,7 +868,7 @@ body:not(.us) #map.plain .leaflet-weather-pane {
   }
   #waterloss table,
   #waterloss.chosen > div,
-  #waterloss.chosen > button + small {
+  #waterloss > button + small {
     display: none;
   }
   #stage:has(#modes:not([hidden])) #legends {

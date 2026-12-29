@@ -7878,6 +7878,7 @@ test("the water loss panel retries, selects a city, escapes names and stops when
         getPane: () => ({ style: {} }),
         getZoom: () => zoom,
         getBounds: () => ({ intersects: () => false }),
+        getSize: () => ({ x: 375 }),
         fitBounds: () => fits++,
         on: (name, run) => (events[name] = run),
         off: (name) => delete events[name],
