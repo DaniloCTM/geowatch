@@ -2925,12 +2925,12 @@
       const row = waterBook.rows[a.id];
       if (!row)
         return t(
-          `Nenhum teste registrado desde janeiro de ${waterBook.since}. Isso não quer dizer que a água é segura.`,
-          `No test on record since January ${waterBook.since}. That does not mean the water is safe.`,
+          `Nenhum teste de E. coli registrado desde janeiro de ${waterBook.since}. Isso não quer dizer que a água seja segura.`,
+          `No E. coli test on record since January ${waterBook.since}. That does not mean the water is safe.`,
         );
-      const [last, piped, pipedBad, other, otherBad, located, again] = row,
+      const [last, piped, pipedBad, other, otherBad, located, again, clean] = row,
         lines = [
-          "<b>" + t("Último teste: ", "Last test: ") + day(last) + "</b>",
+          "<b>" + t("Último teste de E. coli registrado: ", "Last E. coli test on record: ") + day(last) + "</b>",
           t("De ", "From ") + day(waterBook.from) + t(" a ", " to ") + day(waterBook.to) + ":",
         ];
       if (piped)
@@ -2944,8 +2944,8 @@
       if (located)
         lines.push(
           t(
-            `Com a bactéria e testadas de novo no mesmo endereço, até agora: ${num(again)} de ${num(located)}`,
-            `With the bacterium and tested again at the same address, so far: ${num(again)} of ${num(located)}`,
+            `Com a bactéria e com endereço: ${num(located)}. Testadas lá de novo em outro dia: ${num(again)}. Sem a bactéria dessa vez: ${num(clean)}`,
+            `With the bacterium and an address: ${num(located)}. Tested there again on a later day: ${num(again)}. Without the bacterium that time: ${num(clean)}`,
           ),
         );
       return lines.join("<br>");
@@ -2958,8 +2958,8 @@
       (waterBook ? answer() : t("Carregando…", "Loading…")) +
       "</p><p><small>" +
       t(
-        "Testes de Escherichia coli, bactéria que indica contaminação por fezes. A vigilância do município escolhe onde coletar, então isto não é a parte das torneiras com problema. Os testes da empresa de água não entram: ela pode ter testado de novo sem aparecer aqui. ",
-        "Tests for Escherichia coli, a bacterium that signals contamination by feces. The city health department chooses where to sample, so this is not the share of unsafe taps. Tests by the water supplier are not included: it may have tested again without that showing here. ",
+        "E. coli é uma bactéria que indica contaminação por fezes. Cada amostra vale para um lugar em um dia e não diz se a água da sua casa é segura. A vigilância do município escolhe onde coletar, e o resultado pode levar meses para aparecer. A empresa de água pode ter testado de novo sem aparecer aqui. ",
+        "E. coli is a bacterium that signals contamination by feces. Each sample describes one place on one day and does not say whether the water in your home is safe. The city health department chooses where to sample, and a result can take months to appear. The water supplier may have tested again without that showing here. ",
       ) +
       ext(
         "https://dadosabertos.saude.gov.br/dataset/sisagua-vigilancia-parametros-basicos",

@@ -3683,9 +3683,9 @@ test("a Brazilian city shows its last water test, the failures and the later tes
       from: "2025-12-12",
       to: "2026-12-11",
       rows: {
-        3205309: ["2026-12-04", 312, 3, 40, 12, 14, 4],
-        1100015: ["2025-03-09", 0, 0, 0, 0, 0, 0],
-        1100023: ["2026-12-01", 1, 0, 0, 0, 0, 0],
+        3205309: ["2026-12-04", 312, 3, 40, 12, 14, 4, 3],
+        1100015: ["2025-03-09", 0, 0, 0, 0, 0, 0, 0],
+        1100023: ["2026-12-01", 1, 0, 0, 0, 0, 0, 0],
       },
     },
     box = { innerHTML: "" },
@@ -3720,18 +3720,18 @@ test("a Brazilian city shows its last water test, the failures and the later tes
   await settle();
   assert.equal(en.redrawn, 1);
   const vitoria = en.show({ id: 3205309 });
-  assert.match(vitoria, /Last test: December 4, 2026<\/b><br>From December 12, 2025 to December 11, 2026:/);
+  assert.match(vitoria, /Last E. coli test on record: December 4, 2026<\/b><br>From December 12, 2025 to December 11, 2026:/);
   assert.match(vitoria, /Piped network: 312 samples, 3 with the bacterium<br>Other supplies, such as wells: 40 samples, 12 with/);
-  assert.match(vitoria, /tested again at the same address, so far: 4 of 14/);
-  assert.match(vitoria, /not the share of unsafe taps/);
+  assert.match(vitoria, /an address: 14\. Tested there again on a later day: 4\. Without the bacterium that time: 3/);
+  assert.match(vitoria, /does not say whether the water in your home is safe.*supplier may have tested again/);
   assert.match(en.show({ id: 1100015 }), /March 9, 2025.*no test on record/);
-  assert.doesNotMatch(en.show({ id: 1100015 }), /tested again at/);
+  assert.doesNotMatch(en.show({ id: 1100015 }), /Tested there again/);
   assert.match(en.show({ id: 1100023 }), /1 sample, none with the bacterium</);
-  assert.match(en.show({ id: 1100031 }), /No test on record since January 2025\. That does not mean the water is safe/);
+  assert.match(en.show({ id: 1100031 }), /No E\. coli test on record since January 2025\. That does not mean the water is safe/);
   pt.show({ id: 1 });
   await settle();
-  assert.match(pt.show({ id: 1 }), /Isso não quer dizer que a água é segura/);
-  assert.match(pt.show({ id: 3205309 }), /4 de dezembro de 2026.*no mesmo endereço, até agora: 4 de 14/);
+  assert.match(pt.show({ id: 1 }), /Nenhum teste de E\. coli .*Isso não quer dizer que a água seja segura/);
+  assert.match(pt.show({ id: 3205309 }), /4 de dezembro de 2026.*com endereço: 14\. Testadas lá de novo em outro dia: 4\. Sem a bactéria dessa vez: 3/);
   const down = open(true, async () => {
     throw Error("offline");
   });
@@ -3749,12 +3749,12 @@ test("the bundled water tests cover known cities only and carry no address", asy
   assert(rows.length > 4000 && Date.parse(book.to) - Date.parse(book.from) === 364 * 86400000);
   for (const [id, row] of rows) {
     assert(cities[id], id);
-    assert.equal(row.length, 7);
-    const [last, piped, pipedBad, other, otherBad, located, again] = row;
+    assert.equal(row.length, 8);
+    const [last, piped, pipedBad, other, otherBad, located, again, clean] = row;
     assert.match(last, /^\d{4}-\d\d-\d\d$/);
     assert(last <= book.to && last >= book.since + "-01-01");
-    assert([piped, pipedBad, other, otherBad, located, again].every((n) => Number.isInteger(n) && n >= 0));
-    assert(pipedBad <= piped && otherBad <= other && again <= located && located <= pipedBad + otherBad, id);
+    assert([piped, pipedBad, other, otherBad, located, again, clean].every((n) => Number.isInteger(n) && n >= 0));
+    assert(pipedBad <= piped && otherBad <= other && clean <= again && again <= located && located <= pipedBad + otherBad, id);
     assert.equal(piped + other > 0, last >= book.from, id);
   }
 });
