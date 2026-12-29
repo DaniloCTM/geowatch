@@ -177,6 +177,10 @@ A failed country import preserves its previous file and allows the other country
 
 A [second workflow](../.github/workflows/dengue.yml) runs at 13:17 UTC daily. It keeps the weekly dengue counts of six capitals as first published and scores forecasts made from them. It writes only to `dengue/` on the observations branch and waits for the generation import. See [Dengue](DENGUE.md).
 
+## Civil Defense archive
+
+[Another workflow](../.github/workflows/alerts.yml) saves new [Civil Defense warnings](SOURCES.md#archive-of-civil-defense-warnings) in `alerts/` on the same branch. The feed keeps a message for about 12 hours. The workflow is scheduled every hour because GitHub starts scheduled runs late: from 24 to 29 December 2026 the daily import started 5 to 10 hours after its time. Each run downloads about 18 MB, because the feed does not answer compressed. All three workflows queue in the same concurrency group so their writes run one at a time. Only alerts explicitly marked Public are archived. A message that cannot be read, or a damaged file, fails the run after everything else is saved. The log gives the number or the file.
+
 ## Email alerts
 
 The [production configuration](../scripts/production.mjs) enables Cloudflare Email Sending for `alerts@geowatch.cc` on the canonical deployment. On first installation apply all D1 migrations and set a high-entropy `ALERT_SECRET` with Wrangler secret put before accepting signup. Keep it in the secret store. Replacing it without migrating encrypted mailboxes will break delivery and existing credentials. Forks must set their own host, sending domain, links and limits. The static preview and local fixtures cannot send real mail. To pause delivery set EMAIL_ENABLED to false and redeploy. Pending requests stay in D1.

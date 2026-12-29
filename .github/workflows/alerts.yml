@@ -1,0 +1,38 @@
+name: Save Civil Defense alerts
+on:
+  schedule:
+    # GitHub starts scheduled runs hours late and skips some, and the feed forgets after 12 hours.
+    - cron: '11 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: generation-history
+  queue: max
+jobs:
+  save:
+    if: github.repository == 'Tokens4Humanity/geowatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: observations
+          path: observations
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read the feed and keep what is new
+        run: |
+          status=0
+          python scripts/alert_archive.py --output observations || status=1
+          cd observations
+          if compgen -G "alerts/*.json" > /dev/null; then git add -- alerts/*.json; fi
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Save Civil Defense alerts"
+            git push origin HEAD:observations
+          fi
+          exit "$status"

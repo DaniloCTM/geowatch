@@ -3499,7 +3499,7 @@ async function rainPage({
     querySelector: node,
     querySelectorAll: (selector) => {
       const name = /^\[data-(k|tab)\]$/.exec(selector)?.[1];
-      if (!name) return selector === "[data-city]" ? [found] : [];
+      if (!name) return selector === "#results [data-city]" ? [found] : [];
       const html = node(name === "k" ? "#main" : "#dialog").innerHTML;
       return (controls[name] = [
         ...html.matchAll(RegExp(" data-" + name + '="(\\w+)"', "g")),
