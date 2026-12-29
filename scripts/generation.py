@@ -7,7 +7,7 @@ import re
 import subprocess
 import zipfile
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -161,10 +161,11 @@ def brazil():
     try:
         water = refuse_loss(reservoirs({row[0] for row in rows if row[2] == "hydro"},
                                        ons("reservatorio", "reservatorio.csv"),
-                                       reservoir_days(), ceg, number), before)
+                                       reservoir_days(), ceg, number,
+                                       f"{datetime.now(timezone.utc):%Y-%m-%d}"), before)
     except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError, csv.Error,
             subprocess.CalledProcessError) as error:
-        print("ONS reservoir refresh failed. Retaining last good readings.", type(error).__name__)
+        print("ONS reservoir refresh failed. Retaining last good readings.", repr(error))
         attention.append("ONS reservoirs need attention. Plants were refreshed independently.")
         water = before
     return dict(asof=date, rows=rows, times=times, history=history, labels=labels,

@@ -25,8 +25,8 @@ def reading(day, site="AAA", kind="RCU", level="55.1", storage="80", inflow="10"
     return row
 
 
-def build(plants, registry, daily):
-    return reservoirs(plants, registry, daily, ceg, number)
+def build(plants, registry, daily, today="2027-01-31"):
+    return reservoirs(plants, registry, daily, ceg, number, today)
 
 
 class ReservoirChecks(unittest.TestCase):
@@ -99,6 +99,16 @@ class ReservoirChecks(unittest.TestCase):
         for old in (None, good):
             newer = days("2026-12-28", "ABCDEFGHI")
             self.assertIs(refuse_loss(newer, old), newer)
+        # Reservoirs that leave the file for good hold the update for 14 days, not forever.
+        with self.assertRaises(ValueError):
+            refuse_loss(days("2027-01-09", "ABCDE"), good)
+        smaller = days("2027-01-10", "ABCDE")
+        self.assertIs(refuse_loss(smaller, good), smaller)
+
+    def test_a_row_dated_in_the_future_is_left_out(self):
+        data = build({"000001"}, [plant("AAA", "000001")],
+                     [reading("2026-12-27"), reading("2027-12-27")], today="2026-12-28")
+        self.assertEqual(data["days"][-1], "2026-12-27")
 
     def test_files_are_chosen_by_year_not_by_position(self):
         base = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/x/DADOS_"

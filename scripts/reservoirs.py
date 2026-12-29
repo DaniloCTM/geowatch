@@ -28,12 +28,13 @@ def recent_files(resources):
     return sorted(years.items())[-2:]
 
 
-def reservoirs(plants, registry, daily, ceg, number):
+def reservoirs(plants, registry, daily, ceg, number, today):
     """Return readings for the last days, by reservoir, and the plants they serve.
 
     A plant matches only through the CEG number in the ONS reservoir registry,
     never by name or distance. A reading that is missing or fails the storage
-    limits stays null, and nothing is carried over from the day before.
+    limits stays null, and nothing is carried over from the day before. A row
+    dated after today is a mistake and would push the real days out.
     """
     served = defaultdict(set)
     for row in registry:
@@ -42,15 +43,15 @@ def reservoirs(plants, registry, daily, ceg, number):
             served[site].add(key)
     readings = defaultdict(dict)
     for row in daily:
-        site = row[5].strip()
+        site, day = row[5].strip(), row[9][:10]
         values = [number(row[i]) for i in MEASURES]
         values = [v if v is not None and math.isfinite(v) else None for v in values]
-        if site not in served or all(v is None for v in values):
+        if site not in served or day > today or all(v is None for v in values):
             continue
         stores = row[2].strip() in STORAGE
         if not stores or values[1] is None or not 0 <= values[1] <= 110:
             values[1] = None
-        readings[site][row[9][:10]] = row[6].strip(), stores, values
+        readings[site][day] = row[6].strip(), stores, values
     if not readings:
         raise ValueError("No reservoir reading matched a plant")
     last = datetime.strptime(max(max(dated) for dated in readings.values()), "%Y-%m-%d")
@@ -72,10 +73,15 @@ def refuse_loss(new, old):
     """Return the new readings, unless they lost ground against the last good ones.
 
     A file cut on the way, or one with only a header, still parses. It would
-    bring back an older year or leave a few reservoirs, without any error.
+    bring back an older year or leave a few reservoirs, without any error. A
+    smaller list that lasts is real: it is accepted once the last good readings
+    are older than all the days shown.
     """
-    if old and new["days"][-1] < old["days"][-1]:
-        raise ValueError("Older reservoir readings than the last good ones")
-    if old and len(new["sites"]) < 0.9 * len(old["sites"]):
-        raise ValueError("Unexpected loss of reservoirs")
+    if not old:
+        return new
+    last, good = new["days"][-1], old["days"][-1]
+    if last < good:
+        raise ValueError(f"Readings end on {last}, before the last good ones on {good}")
+    if good >= new["days"][0] and len(new["sites"]) < 0.9 * len(old["sites"]):
+        raise ValueError(f"Only {len(new['sites'])} of {len(old['sites'])} reservoirs left")
     return new
