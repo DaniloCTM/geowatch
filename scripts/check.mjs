@@ -5929,6 +5929,60 @@ test("every plant type ships a 36-frame transparent sprite", async () => {
     assert.ok(bytes[20] & 16);
   }
 });
+test("reservoir readings keep their own day and never invent storage", async () => {
+  const app = await fs.readFile("src/app.js", "utf8");
+  const source = app.slice(
+    app.indexOf("  function reservoirDetail(r) {"),
+    app.indexOf("  function plantDetail(r) {"),
+  );
+  const row = (id, name, kind = "hydro") => [id, name, kind, , , , , , , , id];
+  const lake = (name, stores, storage, level = [10, 11, null]) =>
+    [name, stores, level, storage, [3, 4, null], [5, 6, null]];
+  const show = (r, changes = {}, us = false) =>
+    vm.runInNewContext(source + ";reservoirDetail", {
+      us,
+      t: (p, e) => e,
+      esc: String,
+      num: String,
+      plants: {
+        times: ["2026-12-28 23:00:00"],
+        rows: [row("1", "Dam"), row("2", "North"), row("3", "South"), row("4", "Silent")],
+        history: { 4: [1] },
+        reservoirs: {
+          days: ["2026-12-25", "2026-12-26", "2026-12-27"],
+          sites: {
+            A: lake("LAKE", true, [50, null, null]),
+            B: lake("RIVER", false, [null, null, null]),
+          },
+          plants: { 1: ["A"], 2: ["B"], 3: ["B"] },
+        },
+        ...changes,
+      },
+    })(r);
+  const dam = show(row("1", "Dam"));
+  assert.ok(dam.includes("Reservoir · LAKE"));
+  // The last day with any reading, not the last day of the file.
+  assert.ok(dam.includes("Daily reading · 2026-12-26"));
+  assert.ok(dam.includes("<span>Water level</span><b>11 m</b>"));
+  // Storage was not read that day, and the day before does not stand in.
+  assert.ok(dam.includes("<span>Usable storage</span><b>—</b>"));
+  assert.ok(dam.includes("2026-12-25 50%, 2026-12-26 —, 2026-12-27 —"));
+  assert.equal(dam.match(/class="read"/g).length, 1);
+  assert.ok(!dam.includes("Shared with"));
+  assert.ok(!dam.includes("older than the generation"));
+  const late = show(row("1", "Dam"), { times: ["2026-12-29 23:00:00"] });
+  assert.ok(late.includes("older than the generation"));
+  const river = show(row("2", "North"));
+  assert.ok(river.includes("Shared with South."));
+  assert.ok(!river.includes("Usable storage</span>"));
+  assert.ok(river.includes("usable storage is not shown"));
+  assert.ok(show(row("4", "Silent")).includes("no reservoir readings"));
+  assert.equal(show(row("5", "Small")), "");
+  assert.equal(show(row("1", "Farm", "wind")), "");
+  assert.equal(show(row("1", "Dam"), {}, true), "");
+  // The published file gains this block only after its next daily run.
+  assert.equal(show(row("1", "Dam"), { reservoirs: undefined }), "");
+});
 test("plant lookups reject unsupported countries", async () => {
   const { plantSnapshot } = await import("../worker/cloud.mjs");
   assert.equal((await plantSnapshot("plants-elsewhere")).status, 404);
