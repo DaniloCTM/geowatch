@@ -2237,6 +2237,44 @@
     }
     top();
   }
+  let lossAttempt = 0,
+    loss = null,
+    lossOn = false;
+  async function toggleLoss() {
+    lossOn = !lossOn;
+    $("#modes").hidden = true;
+    if (!lossOn) loss = loss?.remove();
+    try {
+      if (lossOn && !window.geowatchWaterLoss)
+        await import("/water-loss.js" + (lossAttempt ? "?retry=" + lossAttempt : ""));
+      if (lossOn && !loss)
+        loss = window.geowatchWaterLoss(map, {
+          t,
+          esc,
+          dialog,
+          close: () => $("#dialog").close(),
+        });
+    } catch {
+      lossOn = false;
+      lossAttempt++;
+      dialog(
+        t("Perda de água indisponível", "Water loss unavailable"),
+        "<p>" +
+          t(
+            "Não foi possível carregar a perda de água.",
+            "The water loss figures could not load.",
+          ) +
+          '</p><button class="primary" id="retryLoss">' +
+          t("Tentar de novo", "Retry") +
+          "</button>",
+      );
+      $("#retryLoss").onclick = () => {
+        $("#dialog").close();
+        toggleLoss();
+      };
+    }
+    top();
+  }
   let wavesAttempt = 0,
     waves = null,
     wavesOn = false;
@@ -4486,6 +4524,16 @@
           (damsOn ? icon("check", 17) : "") +
           "</button>",
       );
+    if (!us)
+      $("#modes").insertAdjacentHTML(
+        "beforeend",
+        '<button data-mode="loss" aria-pressed="' +
+          lossOn +
+          '">' +
+          t("Perda de água", "Water loss") +
+          (lossOn ? icon("check", 17) : "") +
+          "</button>",
+      );
     $("#modes").insertAdjacentHTML(
       "beforeend",
       '<button data-mode="waves" aria-pressed="' +
@@ -4500,10 +4548,11 @@
     inmet?.render();
     smoke?.render();
     dams?.render();
+    loss?.render();
     waves?.render();
     // Collect only newly mounted panels. Reattaching existing ones resets focus.
     for (const panel of document.querySelectorAll(
-      "#stage > :is(#weather, #risk, #inmet, #smoke, #dams, #waves)",
+      "#stage > :is(#weather, #risk, #inmet, #smoke, #dams, #waterloss, #waves)",
     )) {
       if (!$("#legends"))
         $("#mapTools").insertAdjacentHTML("beforebegin", '<div id="legends"></div>');
@@ -4701,7 +4750,7 @@
       ? initialStatePath
       : "/power-plants" + (plantType ? "/"+plantType : ""));
     if (gridMode) return routes.visit(country,entry.bands[gridLevel] || "/grid");
-    const overlay = Object.entries({weather:skyOn,smoke:smokeOn,risk:riskOn,inmet:inmetOn,dams:damsOn,waves:wavesOn}).find(([,on])=>on);
+    const overlay = Object.entries({weather:skyOn,smoke:smokeOn,risk:riskOn,inmet:inmetOn,dams:damsOn,loss:lossOn,waves:wavesOn}).find(([,on])=>on);
     const key = overlay ? overlay[0] : enabled.size === 1 ? [...enabled][0] : "";
     routes.visit(country,topic[key] || "");
   }
@@ -5309,6 +5358,16 @@
         t(
           "barragens de mineração em nível de alerta ou de emergência segundo a Agência Nacional de Mineração (ANM). É uma cópia com a data na legenda, não uma leitura ao vivo, e o nível pode ter mudado. Barragens de água e de usinas não entram. Não são alertas da Defesa Civil.",
           "mining dams at an alert or emergency level according to Brazil's National Mining Agency (ANM). It is a copy, dated in the label, not a live reading, and a level may have changed. Water and hydropower dams are not included. They are not civil defense alerts.",
+        ) +
+        "</p><p>" +
+        ext(
+          "https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/saneamento/sinisa",
+          t("Perda de água", "Water loss"),
+        ) +
+        ": " +
+        t(
+          "volumes de 2025 que a Cesan informou ao SINISA, o sistema federal de saneamento, para as sete cidades da Grande Vitória. É um dado anual, não uma leitura ao vivo. Contornos do IBGE.",
+          "volumes for 2025 that the utility Cesan reported to SINISA, the federal sanitation information system, for the seven cities of Greater Vitória. They are yearly figures, not a live reading. Outlines from IBGE.",
         ) +
         "</p><p>" +
         ext(
@@ -6269,7 +6328,7 @@
   $("#sources").onclick = sources;
   $("#subscribe").onclick = $("#bell").onclick = () => checkSubscription(true);
   $("#style").onclick = () => ($("#modes").hidden = !$("#modes").hidden);
-  const overlays = {weather:toggleSky, risk:toggleRisk, inmet:toggleInmet, smoke:toggleSmoke, dams:toggleDams, waves:toggleWaves};
+  const overlays = {weather:toggleSky, risk:toggleRisk, inmet:toggleInmet, smoke:toggleSmoke, dams:toggleDams, loss:toggleLoss, waves:toggleWaves};
   $("#modes").onclick = (e) => {
     let m = e.target.closest("button")?.dataset.mode;
     if (!m) return;

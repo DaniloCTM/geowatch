@@ -24,6 +24,7 @@ The adapters and exact request parameters live in [feeds.mjs](../src/feeds.mjs).
 | BR | Smoke and particles overlay | [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/), aerosol optical depth from the NOAA-20 and NOAA-21 satellites. Optional daily picture that the browser requests from the provider. It does not measure the air near the ground and never triggers alerts. See [the evaluation](WEATHER.md#smoke-and-particles-in-brazil). |
 | BR | Geological risk areas | [SGB risk sectors](https://geoportal.sgb.gov.br/server/rest/services/gestaoterritorial/risco/MapServer). Optional context that the browser requests from the provider. Bundled copies fill São Paulo ([GeoSampa](https://geosampa.prefeitura.sp.gov.br)) and 53 municipalities (IBGE and Cemaden, 2018). State and city services, read live, cover 86 municipalities, 41 of them in no other source here. Dated surveys, not alerts. Many municipalities are missing. See [below](#geological-risk-areas-in-brazil). |
 | BR | Mining dams on alert | [ANM](https://www.gov.br/anm/pt-br/assuntos/barragens), the National Mining Agency. Optional overlay from a dated copy. It never triggers alerts. See [mining dams](#mining-dams-on-alert-in-brazil). |
+| BR | Water loss in Greater Vitória | [SINISA](https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/saneamento/sinisa), the federal sanitation information system. Optional overlay from a yearly file. It never triggers alerts. See [water loss](#water-loss-in-greater-vitória). |
 | BR | Coastal wave overlay | [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api), Météo-France MFWAM model, CC BY 4.0. A model forecast for 47 points off the coast that the browser requests from the provider. It is not a warning or a measurement and never triggers alerts. See [coastal waves](#coastal-waves). |
 | US | Coastal wave overlay | [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api), Météo-France MFWAM at 68 offshore locations, plus [NWS alerts](https://www.weather.gov/documentation/services-web-alerts), High Surf Warning and High Surf Advisory only, with outlines from the [NOAA watch and warning map service](https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/1). Official text that the browser requests from the provider. The overlay never triggers alerts. See [coastal waves](#coastal-waves). |
 
@@ -115,6 +116,20 @@ The basemap menu for Brazil has an optional overlay of the mining dams that the 
 - **Terms.** The map service states no license. On 28 December 2026, ANM's dam safety team confirmed by email that the data can be used because it is public, and that the service is updated several times a day. The monthly bulletin allows reproduction with credit. ANM is credited in the label and in Sources.
 
 Run `python3 scripts/dams_br.py` to refresh the copy. It needs only the Python standard library.
+
+## Water loss in Greater Vitória
+
+The basemap menu for Brazil has an optional overlay of water loss in the seven cities of Greater Vitória, in Espírito Santo, all served by the utility Cesan. It follows a [comparison in the community discussion](https://github.com/orgs/Tokens4Humanity/discussions/13#discussioncomment-20866569). It is off by default and never feeds alerts, emails or the marker layers. The code is [water-loss.js](../src/water-loss.js).
+
+- **Two percentages, one loss.** Loss is the water that enters a city, minus what is passed on to another city, the utility's own use and the use by customers. The first percentage is the federal indicator IAG2013, which divides it by all the water that enters. The second divides it by the water that stays. Cariacica receives 104 million m³ a year and passes 57 on, so its loss is 28.4% by the first and 62.1% by the second. Vitória passes nothing on, so both are 37.8%.
+- **Order and color.** Cities are ordered and colored by the second percentage. It still depends on how much water a city uses, so the full table also gives the liters lost per connection per day (IAG2015). Fundão loses 54.5% of what stays and only 421 liters per connection. Vitória loses 37.8% and 783 liters.
+- **Serra is shown without a rank.** It reports 14.8 million m³ of water produced without treatment, and it bills 15.2 million m³ more than it reports as used. That may be untreated water that was sold and then counted as lost. This is a hypothesis that nobody has confirmed. The script marks any city whose untreated water is above 1% of what enters.
+- **Loss is not only leaks.** It also holds water that was used but not recorded, such as through old meters or irregular connections.
+- **Reading.** [water_loss.py](../scripts/water_loss.py) reads the municipal workbooks for reference year 2025, published by the Ministry of Cities on 18 December 2026. It stops if a city is missing or repeated, or if the volumes do not give the published indicator within 0.02 points. The utility reports the volumes, and nobody measured them again here.
+- **Outlines.** IBGE municipal meshes at the intermediate resolution. Trindade, an island of Vitória 1,100 km offshore, is left out.
+- **Terms.** The site that hosts the workbooks publishes its content under [CC BY-ND 3.0](https://creativecommons.org/licenses/by-nd/3.0/). The bundled file does not copy a workbook. It holds the reported volumes of seven cities and percentages computed from them, and SINISA is credited in the label and in Sources.
+
+Run `python3 scripts/water_loss.py` to build the file again. It downloads the workbooks (24 MB) and needs only the Python standard library.
 
 ## INMET warnings
 
