@@ -34,7 +34,7 @@ All six were published on the day of the work itself. They repeat one text word 
 * **Neighborhood names are not joined to a map.** The same 21 neighborhoods of Afonso Cláudio appear with accents and capitals on 23 December and without them on 28 December. No boundary was matched.
 * **Time passing does not mean that supply is back.** The return stays empty. A map would need to say "return not stated by the provider".
 * **An empty list is not normal supply.** It only means that Cesan listed no notice when it was read.
-* **New words are not interpreted.** A title with a date range, a cancellation or any other change gives no place and no day, and both appear in `missing`. Page text outside the usual one, such as a return time, is kept in `unread` as published. A person has to read it. One gap remains: a few words without a full stop, a colon, a comma or a time, placed inside the list, would still pass as a neighborhood.
+* **New words are not interpreted.** A title with a date range, a cancellation or any other change gives no place and no day, and both appear in `missing`. Page text outside the usual one, such as a return time, is kept in `unread` as published. A person has to read it. If the title or the footer of the page is not found, `unread` is null and appears in `missing`. Two gaps remain. A few words without a full stop, a colon, a comma or a time, placed inside the list, would still pass as a neighborhood. Capitalized words added right after the place would pass as part of its name, without a municipality code.
 * **A cut list is an error.** A list shorter than its own count stops the read.
 
 ## Before any live use

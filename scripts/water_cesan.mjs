@@ -38,14 +38,20 @@ const heading = "Manutenção emergencial no abastecimento de água para bairros
     "Mais informações a qualquer hora do dia ou da noite pelo telefone 115 ou Whatsapp (27) 3422-0115.",
   ];
 
+// A place is one or more words like "Afonso" or "Mantenópolis", joined or not by
+// "de", "da" or "do". Anything else before the day means that the title changed.
+const placeName = "\\p{Lu}[\\p{L}'’-]*\\p{Ll}",
+  usualTitle = new RegExp(
+    `^d[aeo]s? (${placeName}(?: (?:d[aeo]s?|${placeName}))*),? nest[ae] [\\p{L}-]+, \\(?(\\d\\d)/(\\d\\d)/(\\d{4})\\)?\\.?$`,
+    "u",
+  ),
+  changed = /cancel|suspen|adiad|conclu|normaliz/i;
+
 function readTitle(title) {
   const [, place, d, m, y] =
     (title.startsWith(heading) &&
-      title
-        .slice(heading.length)
-        .match(
-          /^d[aeo]s? (\D+?),? nest[ae] [\p{L}-]+, \(?(\d\d)\/(\d\d)\/(\d{4})\)?\.?$/u,
-        )) ||
+      !changed.test(title) &&
+      title.slice(heading.length).match(usualTitle)) ||
     [];
   const day = `${y}-${m}-${d}`;
   return !place || new Date(day + "T00:00:00Z").toJSON()?.slice(0, 10) !== day
@@ -53,14 +59,19 @@ function readTitle(title) {
     : { place, day, kind: "emergency" };
 }
 
-// The neighborhoods exist only in the page: one per line, in the paragraph that
-// opens with a fixed heading.
+// The notice is everything between its title and the footer of the page. The
+// neighborhoods exist only there: one per line, in the paragraph that opens with
+// a fixed heading. A page without that title or footer is not read at all.
 function readPage(html, title) {
-  const body = html.match(
-      /<p>(?:(?!<\/div>)[^])*?Confira os bairros[^]*?<\/div>/,
-    )?.[0],
-    paragraphs = (body ?? "")
-      .split(/<\/p>/i)
+  const top = [...html.matchAll(/<h2\b[^>]*>[^]*?<\/h2>/g)].find(
+      ([h2]) => text(h2) === title,
+    ),
+    start = top && top.index + top[0].length,
+    end = html.indexOf("<footer", start);
+  if (!top || end < 0) return { areas: [], unread: null };
+  const paragraphs = html
+      .slice(start, end)
+      .split(/<\/(?:p|div|h\d|ul|ol|table)>/i)
       .map((p) => p.split(/<br\s*\/?>|<\/li>/i).map(text).filter(Boolean)),
     at = paragraphs.findIndex(([first]) => first === "Confira os bairros:"),
     [, ...lines] = paragraphs[at] ?? [],
@@ -119,7 +130,7 @@ function notice(item, html, cities) {
     expected: null,
     restored: null,
   };
-  row.missing = ["kind", "published", "day", "place", "city"].filter(
+  row.missing = ["kind", "published", "day", "place", "city", "unread"].filter(
     (key) => row[key] === null,
   );
   if (!areas.length) row.missing.push("areas");

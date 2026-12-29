@@ -63,11 +63,12 @@ test("a changed Cesan format shows up as missing fields", () => {
     "day",
     "place",
     "city",
+    "unread",
     "areas",
   ]);
   assert.deepEqual(readPage("Confira os bairros: Centro", ""), {
     areas: [],
-    unread: [],
+    unread: null,
   });
 });
 
@@ -84,8 +85,13 @@ test("a Cesan title with other words gives no place, day or kind", () => {
     usual.replace("28/12/2026", "28/12/2026 e 29/12/2026"),
     usual.replace("28/12/2026", "31/02/2026"),
     usual.replace("emergencial", "programada"),
+    usual.replace(" nesta", " CANCELADA nesta"),
+    usual.replace(" nesta", " (cancelada) nesta"),
+    usual.replace(" nesta", " Cancelada nesta"),
+    usual.replace(" nesta", " neste domingo e nesta"),
+    usual.replace(" nesta", ", Viana e Serra nesta"),
   ]) {
-    const row = read(title);
+    const row = read(title, page.replace(usual, title));
     assert.deepEqual([row.place, row.day, row.kind], [null, null, null], title);
     assert.deepEqual(row.missing, ["kind", "day", "place", "city"], title);
     assert.equal(row.title, title);
@@ -103,6 +109,8 @@ test("words outside the usual Cesan text are kept apart, not read as neighborhoo
       page.replace("<p><strong>Confira", `<p>${words}</p><p><strong>Confira`),
       page.replace("Vila Nova</p>", `Vila Nova</p><p>${words}</p>`),
       page.replace("Vila Nova</p>", `Vila Nova<br>\n${words}</p>`),
+      page.replace("<p>Poupe", `<h3>${words}</h3><p>Poupe`),
+      page.replace("<footer", `<div>${words}</div><footer`),
     ]) {
       const row = read(usual, html);
       assert.deepEqual([row.areas, row.unread], [names, [words]]);
@@ -115,6 +123,13 @@ test("a Cesan list written in another way is not split by guessing", () => {
   assert.deepEqual(read(usual, html).unread, ["Bela Vista, Centro e Grama"]);
   const renamed = page.replace("Confira os bairros:", "Bairros de hoje:");
   assert.deepEqual(read(usual, renamed).missing, ["areas"]);
+  assert.match(read(usual, renamed).unread[0], /^Bairros de hoje: Amancio/);
+});
+
+test("a Cesan notice without the list keeps all its words", () => {
+  const words = "Manutenção cancelada. O abastecimento está normal.";
+  const row = read(usual, page.replace(/<p>[^]*<\/p>/, `<p>${words}</p>`));
+  assert.deepEqual([row.areas, row.unread, row.missing], [[], [words], ["areas"]]);
 });
 
 test("an empty Cesan list is an answer and a truncated one is an error", async () => {
