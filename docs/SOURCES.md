@@ -252,6 +252,28 @@ Each row names any access conditions recorded for its source. The file quotes th
 
 An AI coding agent made the survey. Its first reads, on 23 December, came before it had read any robots.txt. The file's method text names the six rows that still rest on them. Entries go stale. To correct one, open an issue with the address and the date you read it. The index is provided under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
+## Brazilian water notice survey
+
+[br-water.json](br-water.json) is a research index for [issue 50](https://github.com/Tokens4Humanity/geowatch/issues/50). It records where the 28 water providers that each serve at least one million people publish supply interruptions, read on 28 December 2026 (UTC). The app never fetches this file. A listing is not a live reading and is not permission to reuse a source.
+
+**No national feed was found.** [SINISA](https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/saneamento/sinisa), the federal sanitation information system, publishes yearly figures per provider. The people served below come from its water workbook for reference year 2025, published on 18 December 2026. The 28 providers serve 130.4 million of the 180.5 million people that the workbook counts as served, or 72%. The other providers, most of them municipal, were not surveyed.
+
+| Status | Rows | People served (millions) |
+| --- | --- | --- |
+| notices with separate fields | 4 | 7.6 |
+| notices as text | 11 | 45.0 |
+| notice page found, content not read | 5 | 23.8 |
+| no notice page found | 5 | 17.8 |
+| not read | 3 | 36.2 |
+
+Only four providers list interruptions with the place and the dates in separate fields: Casan in Santa Catarina, DMAE in Porto Alegre, Deso in Sergipe and Águas do Piauí. Casan and DMAE give an expected return time for a street or neighborhood. Deso names the treatment plant that stopped, and the Águas do Piauí entries read were published after the work ended. For the other providers a person or a text parser must read each notice, and many notices give no return time.
+
+No page read stated a license. The terms pages of the four Aegea sites and the terms file of Sanesul were found and not assessed. Ask the provider before connecting a source. The Cagepa notice host disallows all agents. Sabesp, Cagece and Sanasa refused the request for their robots.txt, so their sites were not read. That says nothing about what they publish.
+
+A map built from these sources would cover part of the country. A municipality with no notice could have normal supply, an unpublished interruption or a provider that was not read, and the map would have to show those as different states.
+
+An AI coding agent made the survey in one pass and did not run pages that need a browser. Entries go stale. To correct one, open an issue with the address and the date you read it. The index is provided under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
 ## US electricity audit
 
 [us-providers.json](us-providers.json) is a research index. The power array contains EIA ID, state and name from the [2025 EIA-861 service territory workbook](https://www.eia.gov/electricity/data/eia861/), including multi-state companies. The links object contains candidate outage pages by EIA ID. The app never fetches this file or treats a listing as a live reading.

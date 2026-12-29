@@ -18,6 +18,56 @@ test("bundled map layers and city index", async () => {
   assert.ok(states.features[0].geometry.coordinates.length > 27);
   assert.equal(cities["3550308"][0], "São Paulo");
 });
+test("water notice survey agrees with its own definitions and the documented counts", async () => {
+  const { license, about, statuses, columns, providers, served_total } =
+    JSON.parse(await fs.readFile("docs/br-water.json", "utf8"));
+  const sources = await fs.readFile("docs/SOURCES.md", "utf8");
+  const names = Object.keys(statuses);
+  assert.equal(license, "ODbL-1.0");
+  assert.equal(providers.length, 28);
+  assert.equal(new Set(providers.map((row) => row[0])).size, 28);
+  for (const row of providers) {
+    const [name, states, served, towns, status, page, area, latest, , note] =
+      row;
+    assert.equal(row.length, columns.length, name);
+    assert.match(states, /^[A-Z]{2}$/, name);
+    assert.ok(served >= 1e6 && towns >= 1, name);
+    assert.ok(names.includes(status), name);
+    assert.match(page, /^https:\/\/[^\s?]+$/, name);
+    assert.match(latest, /^(2026-\d\d-\d\d)?$/, name);
+    assert.ok(note, name);
+    // A place or a date can only come from a notice that was read.
+    if (!status.startsWith("notices")) assert.equal(area + latest, "", name);
+    else assert.ok(area || latest, name);
+  }
+  assert.deepEqual(
+    providers.map((row) => row[2]),
+    providers.map((row) => row[2]).sort((a, b) => b - a),
+  );
+  const section = sources
+    .split(/^## /m)
+    .find((part) => part.includes("(br-water.json)"));
+  const million = (n) => (n / 1e6).toFixed(1);
+  const documented = [
+    ...section.matchAll(/^\|([^|]+)\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|$/gm),
+  ];
+  assert.deepEqual(
+    documented.map(([, name, n, people]) => [name.trim(), +n, people]),
+    names.map((name) => {
+      const rows = providers.filter((row) => row[4] === name);
+      return [name, rows.length, million(rows.reduce((n, r) => n + r[2], 0))];
+    }),
+  );
+  const total = providers.reduce((n, row) => n + row[2], 0);
+  assert.ok(
+    section.includes(
+      `serve ${million(total)} million of the ${million(served_total)} million`,
+    ),
+  );
+  assert.ok(section.includes(`or ${Math.round((100 * total) / served_total)}%`));
+  for (const text of [section, about])
+    assert.match(text, /not permission to reuse/);
+});
 test("distributor survey agrees with the directory, its own definitions and the documented counts", async () => {
   const directory = await (await request("directory.json")).json();
   const raw = await fs.readFile("docs/br-distributors.json", "utf8");
