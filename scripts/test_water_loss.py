@@ -2,7 +2,7 @@ import io
 import unittest
 import zipfile
 
-from water_loss import cells, city, outline, table
+from water_loss import cells, city, inside_ring, outline, table
 
 VOLUMES = dict(GTA1001=100.0, GTA1002=100.0, GTA1003=0.0, GTA1009=4.0, GTA1203=57.0,
                GTA1207=1.0, GTA1211=16.0, GTA0003=94.0)
@@ -72,6 +72,17 @@ class WaterLossChecks(unittest.TestCase):
         shape = outline(mesh)
         self.assertEqual(shape["at"], [-20.5, -40.5])
         self.assertEqual(shape["rings"], [[[y, x] for x, y in ring] for ring in (square, near)])
+
+
+    def test_a_concave_city_places_its_label_point_inside_its_own_ring(self):
+        # C-shaped polygon whose geometric centroid lies outside the ring.
+        crescent = [
+            [-46.6, -23.6], [-46.4, -23.6], [-46.4, -23.65], [-46.55, -23.65],
+            [-46.55, -23.75], [-46.4, -23.75], [-46.4, -23.8], [-46.6, -23.8],
+        ]
+        mesh = dict(features=[dict(geometry=dict(type="Polygon", coordinates=[crescent]))])
+        shape = outline(mesh)
+        self.assertTrue(inside_ring(shape["at"], shape["rings"][0]))
 
 
 if __name__ == "__main__":
