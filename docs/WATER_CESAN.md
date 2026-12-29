@@ -24,8 +24,9 @@ node --test scripts/water_cesan.test.mjs
 | Municipality code | Place matched by full name to [cities.json](../src/cities.json) | 4 |
 | Neighborhoods, as written | Page | 6, with 1 to 21 names |
 | Start, expected return, confirmed return | Not stated | 0 |
+| Words outside the usual text | Page | 0 |
 
-All six were published on the day of the work itself.
+All six were published on the day of the work itself. They repeat one text word for word, and only the place, the day and the list of neighborhoods change. The tool reads that text and nothing else.
 
 ## What the reader refuses to guess
 
@@ -33,7 +34,8 @@ All six were published on the day of the work itself.
 * **Neighborhood names are not joined to a map.** The same 21 neighborhoods of Afonso Cláudio appear with accents and capitals on 23 December and without them on 28 December. No boundary was matched.
 * **Time passing does not mean that supply is back.** The return stays empty. A map would need to say "return not stated by the provider".
 * **An empty list is not normal supply.** It only means that Cesan listed no notice when it was read.
-* **A new format is not hidden.** Fields that can no longer be read appear in `missing`. A list shorter than its own count stops the read.
+* **New words are not interpreted.** A title with a date range, a cancellation or any other change gives no place and no day, and both appear in `missing`. Page text outside the usual one, such as a return time, is kept in `unread` as published. A person has to read it. One gap remains: a few words without a full stop, a colon, a comma or a time, placed inside the list, would still pass as a neighborhood.
+* **A cut list is an error.** A list shorter than its own count stops the read.
 
 ## Before any live use
 

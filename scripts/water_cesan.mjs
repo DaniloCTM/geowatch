@@ -27,31 +27,60 @@ const fold = (s) =>
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 
-// The title carries the place and the day of the work. Both stay null when
-// the wording changes, so that a new format shows up as a gap, not as a guess.
+// Every notice read so far fills the same text with a place, a day and a list of
+// neighborhoods. Only that text is read. A date range, a cancellation or a return
+// time does not fit it: the fields stay empty and the words stay in `unread`.
+const heading = "Manutenção emergencial no abastecimento de água para bairros ",
+  opening =
+    "Poupe água! A Cesan está realizando manutenção emergencial no serviço de abastecimento de água em bairros ",
+  advice = [
+    "A população deve economizar água e praticar o reúso.",
+    "Mais informações a qualquer hora do dia ou da noite pelo telefone 115 ou Whatsapp (27) 3422-0115.",
+  ];
+
 function readTitle(title) {
-  const place = title.match(
-    /\bpara bairros d[aeo]s? (.+?),? (?:nesta|neste|no dia)\b/i,
-  )?.[1];
-  const date = title.match(/\b(\d\d)\/(\d\d)\/(\d{4})\b/);
-  let day = date ? `${date[3]}-${date[2]}-${date[1]}` : null;
-  if (day && new Date(day + "T00:00:00Z").toJSON()?.slice(0, 10) !== day)
-    day = null;
-  return {
-    place: place ?? null,
-    day,
-    kind: /\bemergencial\b/i.test(title) ? "emergency" : null,
-  };
+  const [, place, d, m, y] =
+    (title.startsWith(heading) &&
+      title
+        .slice(heading.length)
+        .match(
+          /^d[aeo]s? (\D+?),? nest[ae] [\p{L}-]+, \(?(\d\d)\/(\d\d)\/(\d{4})\)?\.?$/u,
+        )) ||
+    [];
+  const day = `${y}-${m}-${d}`;
+  return !place || new Date(day + "T00:00:00Z").toJSON()?.slice(0, 10) !== day
+    ? { place: null, day: null, kind: null }
+    : { place, day, kind: "emergency" };
 }
 
-// The neighborhoods exist only in the page: one per line, after a fixed heading.
-function readAreas(html) {
-  const block = html.match(
-    /Confira os bairros:?\s*(?:<\/strong>)?([\s\S]*?)<\/div>/i,
-  )?.[1];
-  if (!block) return [];
-  const names = block.split(/<br\s*\/?>|<\/p>|<\/li>/i).map(text);
-  return [...new Set(names.filter(Boolean))];
+// The neighborhoods exist only in the page: one per line, in the paragraph that
+// opens with a fixed heading.
+function readPage(html, title) {
+  const body = html.match(
+      /<p>(?:(?!<\/div>)[^])*?Confira os bairros[^]*?<\/div>/,
+    )?.[0],
+    paragraphs = (body ?? "")
+      .split(/<\/p>/i)
+      .map((p) => p.split(/<br\s*\/?>|<\/li>/i).map(text).filter(Boolean)),
+    at = paragraphs.findIndex(([first]) => first === "Confira os bairros:"),
+    [, ...lines] = paragraphs[at] ?? [],
+    isName = (line) =>
+      /^[\p{L}\d][\p{L}\d .'’º/()-]{0,59}$/u.test(line) &&
+      !/\.$|\d ?h|\d\/\d/.test(line);
+  let rest = paragraphs
+    .filter((_, i) => i !== at)
+    .map((p) => p.join(" "))
+    .join(" ");
+  for (const known of [
+    title.replace(heading, opening).replace(/\.?$/, "."),
+    ...advice,
+  ])
+    rest = rest.replace(known, "");
+  return {
+    areas: [...new Set(lines.filter(isName))],
+    unread: [rest.replace(/\s+/g, " ").trim(), ...lines.filter((l) => !isName(l))]
+      .filter(Boolean),
+  };
 }
 
 // Match a place to a municipality of the state by its full name only. A notice
@@ -69,7 +98,7 @@ const utc = (s) => (/^\d{4}(-\d\d){2}T(\d\d:){2}\d\d$/.test(s) ? s + "Z" : null)
 function notice(item, html, cities) {
   const title = text(item.title.rendered),
     { place, day, kind } = readTitle(title),
-    areas = readAreas(html);
+    { areas, unread } = readPage(html, title);
   const row = {
     provider: "Cesan",
     state: "ES",
@@ -83,6 +112,7 @@ function notice(item, html, cities) {
     place,
     city: cityCode(place, cities),
     areas,
+    unread,
     // Cesan did not state any of these in the notices read. They stay null
     // until the provider says so. Time passing never means supply is back.
     starts: null,
@@ -133,7 +163,7 @@ async function notices(cities, { before = [], load = get, wait = pause } = {}) {
   return { at: new Date().toISOString(), source: list, rows };
 }
 
-export { notice, notices, readAreas, readTitle };
+export { notice, notices, readPage, readTitle };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const cities = JSON.parse(
