@@ -2938,17 +2938,15 @@
             : t("nenhuma tem outro teste", "none has a later test")
           : (one ? "" : num(again) + " ") +
             (again === 1 ? t("tem outro teste", "has a later test") : t("têm outro teste", "have a later test"))) +
-        t(" depois no mesmo lugar", " at the same place") +
+        t(" depois no mesmo lugar.", " at the same place.") +
         (!again
-          ? "."
-          : !clean
-            ? t(", ainda com ela.", ", still with it.")
-            : clean === again
-              ? t(", já sem ela.", ", without it.")
-              : t(
-                  `. Em ${num(clean)}, a bactéria não apareceu de novo.`,
-                  `. In ${num(clean)} of them the bacterium did not appear again.`,
-                ))
+          ? ""
+          : (again === 1
+              ? t(" O teste seguinte ", " The next test ")
+              : clean && clean < again
+                ? t(` Em ${num(clean)}, o teste seguinte `, ` In ${num(clean)} of them the next test `)
+                : t(" Em todas, o teste seguinte ", " In all of them the next test ")) +
+            (clean ? t("veio limpo.", "was clean.") : t("ainda tinha a bactéria.", "still had it.")))
       );
     };
     // True for the country in this copy. A new copy may change it, and then the sentence goes away.
