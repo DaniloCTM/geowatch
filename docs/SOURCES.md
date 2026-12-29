@@ -252,6 +252,12 @@ Each row names any access conditions recorded for its source. The file quotes th
 
 An AI coding agent made the survey. Its first reads, on 23 December, came before it had read any robots.txt. The file's method text names the six rows that still rest on them. Entries go stale. To correct one, open an issue with the address and the date you read it. The index is provided under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
+### Cemig outage counts in Minas Gerais
+
+On 25 December 2026 at 15:55 BRT (18:55 UTC), the [Cemig supply map](https://www.cemig.com.br/mapa-de-fornecimento-de-energia/) reported one incident affecting 154 customer units in Montes Claros. Six neighborhood rows shared the same incident number. Their unit counts added up to 154. Counting rows would have turned one incident into six.
+
+The [map client](https://www.cemig.com.br/wp-content/themes/cemig-theme/assets/js/blocks/bloco-mapa-fornecimento-energia.js) reads the publication time separately from the municipal summary. The summary gives the number of incidents (`qtdeOcorrencias`) and affected units (`qtdClientesAfetados`) for each listed municipality. Service status remains unknown for an unlisted municipality. Before connecting this source, verify how the summary handles planned outages alongside emergencies and what terms apply to automated access and reuse.
+
 ## Brazilian water notice survey
 
 [br-water.json](br-water.json) is a research index for [issue 50](https://github.com/Tokens4Humanity/geowatch/issues/50). It records where the 28 water providers that each serve at least one million people publish supply interruptions, read on 28 December 2026 (UTC). The app never fetches this file. A listing is not a live reading and is not permission to reuse a source.
