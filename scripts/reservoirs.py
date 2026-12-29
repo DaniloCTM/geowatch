@@ -46,11 +46,14 @@ def reservoirs(plants, registry, daily, ceg, number, today):
         site, day = row[5].strip(), row[9][:10]
         values = [number(row[i]) for i in MEASURES]
         values = [v if v is not None and math.isfinite(v) else None for v in values]
-        if site not in served or day > today or all(v is None for v in values):
+        if site not in served or day > today:
             continue
         stores = row[2].strip() in STORAGE
         if not stores or values[1] is None or not 0 <= values[1] <= 110:
             values[1] = None
+        # A discarded storage value cannot make a silent day look current.
+        if all(v is None for v in values):
+            continue
         readings[site][day] = row[6].strip(), stores, values
     if not readings:
         raise ValueError("No reservoir reading matched a plant")

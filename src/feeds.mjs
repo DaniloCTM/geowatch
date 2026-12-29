@@ -1441,7 +1441,7 @@ async function plantSnapshot(id) {
     return new Response(null, { status: 404 });
   const response = await fetch(
     "https://raw.githubusercontent.com/Tokens4Humanity/geowatch/observations/" +
-      (id === "turbines-us" ? "us-wind.json?schema=1" : id === "plants-us" ? "us.json?schema=3" : "br.json?schema=2"),
+      (id === "turbines-us" ? "us-wind.json?schema=1" : id === "plants-us" ? "us.json?schema=3" : "br.json?schema=3"),
     {
       cf: {
         cacheEverything: true,

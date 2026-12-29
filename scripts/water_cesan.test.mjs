@@ -118,6 +118,15 @@ test("words outside the usual Cesan text are kept apart, not read as neighborhoo
     }
 });
 
+test("Cesan status updates inside a list are never neighborhoods", () => {
+  for (const words of ["Manutenção cancelada", "Normalizado", "Retorno previsto para hoje"]) {
+    const row = read(usual, page.replace("Vila Nova</p>", `Vila Nova<br>${words}</p>`));
+    assert.deepEqual(row.areas, read(usual).areas);
+    assert.deepEqual(row.unread, [words]);
+    if (words !== "Retorno previsto para hoje") assert.equal(row.kind, null);
+  }
+});
+
 test("a Cesan list written in another way is not split by guessing", () => {
   const html = page.replace("Bela Vista<br>", "Bela Vista, Centro e Grama<br>");
   assert.deepEqual(read(usual, html).unread, ["Bela Vista, Centro e Grama"]);
@@ -129,7 +138,8 @@ test("a Cesan list written in another way is not split by guessing", () => {
 test("a Cesan notice without the list keeps all its words", () => {
   const words = "Manutenção cancelada. O abastecimento está normal.";
   const row = read(usual, page.replace(/<p>[^]*<\/p>/, `<p>${words}</p>`));
-  assert.deepEqual([row.areas, row.unread, row.missing], [[], [words], ["areas"]]);
+  assert.equal(row.kind, null);
+  assert.deepEqual([row.areas, row.unread, row.missing], [[], [words], ["kind", "areas"]]);
 });
 
 test("an empty Cesan list is an answer and a truncated one is an error", async () => {

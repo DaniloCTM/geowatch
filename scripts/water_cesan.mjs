@@ -76,6 +76,8 @@ function readPage(html, title) {
     at = paragraphs.findIndex(([first]) => first === "Confira os bairros:"),
     [, ...lines] = paragraphs[at] ?? [],
     isName = (line) =>
+      !changed.test(line) &&
+      !/^(?:retorno|previsão de retorno|abastecimento|manutenção)\b/i.test(line) &&
       /^[\p{L}\d][\p{L}\d .'’º/()-]{0,59}$/u.test(line) &&
       !/\.$|\d ?h|\d\/\d/.test(line);
   let rest = paragraphs
@@ -116,7 +118,7 @@ function notice(item, html, cities) {
     id: item.id,
     url: item.link,
     title,
-    kind,
+    kind: unread?.some((line) => changed.test(line)) ? null : kind,
     published: utc(item.date_gmt),
     modified: utc(item.modified_gmt),
     day,

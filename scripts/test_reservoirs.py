@@ -82,6 +82,18 @@ class ReservoirChecks(unittest.TestCase):
         data = build({"000001"}, [plant("AAA", "000001")], [reading("2026-12-27"), empty])
         self.assertEqual(data["days"][-1], "2026-12-27")
 
+    def test_discarded_storage_alone_cannot_advance_the_date(self):
+        for kind, storage in (("FIO", "60"), ("RCU", "-8.4")):
+            with self.subTest(kind=kind):
+                empty = reading("2026-12-28", kind=kind, level="", storage=storage,
+                                inflow="", outflow="")
+                data = build({"000001"}, [plant("AAA", "000001")],
+                             [reading("2026-12-27", kind=kind, inflow="0"), empty])
+                self.assertEqual(data["days"][-1], "2026-12-27")
+                self.assertEqual(data["sites"]["AAA"][4][-1], 0)
+                with self.assertRaises(ValueError):
+                    build({"000001"}, [plant("AAA", "000001")], [empty])
+
     def test_a_reservoir_that_stopped_reporting_is_left_out(self):
         data = build({"000001", "000002"}, [plant("AAA", "000001"), plant("BBB", "000002")],
                      [reading("2026-11-01"), reading("2026-12-27", site="BBB")])

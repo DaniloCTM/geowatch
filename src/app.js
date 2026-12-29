@@ -480,7 +480,7 @@
     if (plantMode) main();
     try {
       const d = await get(
-        "/api/plants-" + country.toLowerCase() + (us ? "?schema=3" : "?schema=2"),
+        "/api/plants-" + country.toLowerCase() + "?schema=3",
         refreshRegistry ? "reload" : "default",
       );
       if (d.country !== country || !Array.isArray(d.rows) || !d.times?.length)
