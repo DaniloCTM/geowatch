@@ -5,14 +5,18 @@ const out = {};
 const file = "scripts/search/plants.json";
 const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {};
 for (const country of ["br", "us"]) {
-  const response = await fetch(
-    "https://raw.githubusercontent.com/Tokens4Humanity/geowatch/observations/" +
-      country +
-      ".json?schema=2",
-    { signal: AbortSignal.timeout(30000) },
-  );
-  assert.ok(response.ok);
-  const d = await response.json();
+  // A local US snapshot lets a registry change be tested before publication.
+  if (process.argv[2] && country === "br") {
+    out.br = previous.br;
+    continue;
+  }
+  const d = process.argv[2]
+    ? JSON.parse(fs.readFileSync(process.argv[2]))
+    : await fetch(
+        "https://raw.githubusercontent.com/Tokens4Humanity/geowatch/observations/" +
+          country + ".json?schema=" + (country === "us" ? 3 : 2),
+        { signal: AbortSignal.timeout(30000) },
+      ).then((r) => { assert.ok(r.ok); return r.json(); });
   assert.equal(d.country, country.toUpperCase());
   const existing = new Map(
     (previous[country]?.sites || []).map((r) => [r.id, r]),
@@ -54,11 +58,12 @@ for (const country of ["br", "us"]) {
       n > 3 &&
       mw < 200 &&
       kind !== "nuclear" &&
+      !(country === "us" && kind === "wind") &&
       !history
     )
       continue;
     assert.ok(
-      /^\d+$/.test(id) && name && Number.isFinite(lat) && Number.isFinite(lng),
+      /^w?\d+$/.test(id) && name && Number.isFinite(lat) && Number.isFinite(lng),
     );
     const old = existing.get(id);
     const original = old?.urlName || old?.name;
@@ -77,6 +82,8 @@ for (const country of ["br", "us"]) {
       operator,
       group: d.labels[series],
       history: history || undefined,
+      previous: d.windArchive?.history[id],
+      turbineCount: d.wind?.farms[id]?.[0],
     });
   }
   if (existing.size)
@@ -84,7 +91,8 @@ for (const country of ["br", "us"]) {
       ...existing.keys(),
     ]);
   assert.ok(sites.length > 100 && d.times.length && d.asof);
-  out[country] = { date: d.asof, times: d.times, states, kinds, sites };
+  out[country] = { date: d.asof, times: d.times, states, kinds, sites,
+    windDate: d.wind?.date, windTimes: d.windArchive?.times, turbines: d.wind?.count };
   console.log(country, sites.length, "profiles");
 }
 fs.writeFileSync(

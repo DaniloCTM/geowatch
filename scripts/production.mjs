@@ -9,16 +9,26 @@ if (
   throw Error("Provide the D1 database UUID");
 if (!/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(host || ""))
   throw Error("Provide a bare hostname in your zone");
+if (["geo.tokens4humanity.com", "geowatch.tokens4humanity.com"].includes(host))
+  throw Error("Legacy hostnames are reserved for redirects. Use geowatch.cc.");
 config.d1_databases[0].database_id = id;
-config.routes = [{ pattern: host, custom_domain: true }];
-if (host === "geo.tokens4humanity.com") {
+const release = process.argv.includes("--existing-domain");
+if (release) {
+  // CI updates an existing service. Never reconcile DNS, aliases or custom domains.
+  if (
+    host !== "geowatch.cc" || config.name !== "geowatch" ||
+    config.route || config.routes || config.env || config.workers_dev !== false ||
+    config.d1_databases.length !== 1 || config.d1_databases[0].database_name !== "geowatch"
+  ) throw Error("Unexpected production target or routing configuration");
+} else {
+  config.routes = [{ pattern: host, custom_domain: true }];
+}
+if (host === "geowatch.cc") {
   config.vars = { EMAIL_ENABLED: "true", EMAIL_ROLLING: "true" };
   config.send_email = [{ name: "EMAIL", allowed_sender_addresses: [sender] }];
-  // Keep the proxied hostname behind the redirect Worker route.
-  config.routes.push({ pattern: "geowatch.tokens4humanity.com", custom_domain: true });
 }
 fs.writeFileSync(
-  "wrangler.production.jsonc",
+  release ? "wrangler.release.jsonc" : "wrangler.production.jsonc",
   JSON.stringify(config, null, 2) + "\n",
   { mode: 0o600 },
 );

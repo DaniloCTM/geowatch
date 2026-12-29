@@ -18,6 +18,56 @@ test("bundled map layers and city index", async () => {
   assert.ok(states.features[0].geometry.coordinates.length > 27);
   assert.equal(cities["3550308"][0], "São Paulo");
 });
+test("water notice survey agrees with its own definitions and the documented counts", async () => {
+  const { license, about, statuses, columns, providers, served_total } =
+    JSON.parse(await fs.readFile("docs/br-water.json", "utf8"));
+  const sources = await fs.readFile("docs/SOURCES.md", "utf8");
+  const names = Object.keys(statuses);
+  assert.equal(license, "ODbL-1.0");
+  assert.equal(providers.length, 28);
+  assert.equal(new Set(providers.map((row) => row[0])).size, 28);
+  for (const row of providers) {
+    const [name, states, served, towns, status, page, area, latest, , note] =
+      row;
+    assert.equal(row.length, columns.length, name);
+    assert.match(states, /^[A-Z]{2}$/, name);
+    assert.ok(served >= 1e6 && towns >= 1, name);
+    assert.ok(names.includes(status), name);
+    assert.match(page, /^https:\/\/[^\s?]+$/, name);
+    assert.match(latest, /^(2026-\d\d-\d\d)?$/, name);
+    assert.ok(note, name);
+    // A place or a date can only come from a notice that was read.
+    if (!status.startsWith("notices")) assert.equal(area + latest, "", name);
+    else assert.ok(area || latest, name);
+  }
+  assert.deepEqual(
+    providers.map((row) => row[2]),
+    providers.map((row) => row[2]).sort((a, b) => b - a),
+  );
+  const section = sources
+    .split(/^## /m)
+    .find((part) => part.includes("(br-water.json)"));
+  const million = (n) => (n / 1e6).toFixed(1);
+  const documented = [
+    ...section.matchAll(/^\|([^|]+)\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|$/gm),
+  ];
+  assert.deepEqual(
+    documented.map(([, name, n, people]) => [name.trim(), +n, people]),
+    names.map((name) => {
+      const rows = providers.filter((row) => row[4] === name);
+      return [name, rows.length, million(rows.reduce((n, r) => n + r[2], 0))];
+    }),
+  );
+  const total = providers.reduce((n, row) => n + row[2], 0);
+  assert.ok(
+    section.includes(
+      `serve ${million(total)} million of the ${million(served_total)} million`,
+    ),
+  );
+  assert.ok(section.includes(`or ${Math.round((100 * total) / served_total)}%`));
+  for (const text of [section, about])
+    assert.match(text, /not permission to reuse/);
+});
 test("distributor survey agrees with the directory, its own definitions and the documented counts", async () => {
   const directory = await (await request("directory.json")).json();
   const raw = await fs.readFile("docs/br-distributors.json", "utf8");
@@ -1836,6 +1886,41 @@ test("gauge detail shows the last-hour change, projects from now and stays silen
     )({ q: "gauge" }, { t: at, avg7: null, rise }, meter);
   assert.match(panel(false), /\+184 cm in 6 h .* in about 3 h from now/);
   assert.doesNotMatch(panel(true), /184|unavailable/);
+});
+test("every SACE status color keeps its official stage in each basin", async () => {
+  const code = await fs.readFile(
+    new URL("../src/feeds.mjs", import.meta.url),
+    "utf8",
+  );
+  const river = vm.runInNewContext(code.split("export {")[0] + ";river");
+  // Colors and stage names read from SACE station reports on 28 December 2026.
+  const stages = [
+    ["cai", "#00FF33", 0], // Normal
+    ["guaiba", "#ffff33", 1], // Cota de Atenção
+    ["uruguai", "#ffff00", 1], // Cota de atenção
+    ["cai", "#ff6600", 2], // Cota de alerta
+    ["velhas", "#ff9900", 2], // Cota de alerta
+    ["paraguai", "#ff9933", 2], // Cota de Alerta
+    ["guaiba", "#ff0033", 4], // Cota de Inundação
+    ["uruguai", "#cc0000", 4], // Cota de inundação
+    ["velhas", "#CC0000", 4], // Cota de inundação
+    ["amazonas", "#cc0099", 4], // Cota de Inundação Severa
+  ];
+  const rows = river(
+    stages
+      .map(
+        ([basin, color], i) => `<iframe src="relatorio.php?apenas_grafico=sim&bacia=${basin}&pm=${i}&s=${i}&sr="></iframe>
+        L.circleMarker([-29.76833, -55.78750], { fillColor: "${color}" })
+          .bindTooltip("7675000 - Alegrete", {permanent: false}); bounds.push([-29.76833, -55.78750]);`,
+      )
+      .join("\n"),
+  );
+  assert.equal(rows.length, stages.length);
+  // The app reads rank 2 or 3 as alert stage and 4 as flood stage. Emails need 4.
+  const stage = (rank) => (rank >= 4 ? 4 : rank >= 2 ? 2 : rank);
+  rows.forEach((row, i) =>
+    assert.equal(stage(row.rank), stages[i][2], stages[i].join(" ")),
+  );
 });
 test("seven equally weighted days exclude current level and reject incomplete days", async () => {
   const code = await fs.readFile(
@@ -5844,7 +5929,61 @@ test("every plant type ships a 36-frame transparent sprite", async () => {
     assert.ok(bytes[20] & 16);
   }
 });
-test("plant lookups are limited to the two public country files", async () => {
+test("reservoir readings keep their own day and never invent storage", async () => {
+  const app = await fs.readFile("src/app.js", "utf8");
+  const source = app.slice(
+    app.indexOf("  function reservoirDetail(r) {"),
+    app.indexOf("  function plantDetail(r) {"),
+  );
+  const row = (id, name, kind = "hydro") => [id, name, kind, , , , , , , , id];
+  const lake = (name, stores, storage, level = [10, 11, null]) =>
+    [name, stores, level, storage, [3, 4, null], [5, 6, null]];
+  const show = (r, changes = {}, us = false) =>
+    vm.runInNewContext(source + ";reservoirDetail", {
+      us,
+      t: (p, e) => e,
+      esc: String,
+      num: String,
+      plants: {
+        times: ["2026-12-28 23:00:00"],
+        rows: [row("1", "Dam"), row("2", "North"), row("3", "South"), row("4", "Silent")],
+        history: { 4: [1] },
+        reservoirs: {
+          days: ["2026-12-25", "2026-12-26", "2026-12-27"],
+          sites: {
+            A: lake("LAKE", true, [50, null, null]),
+            B: lake("RIVER", false, [null, null, null]),
+          },
+          plants: { 1: ["A"], 2: ["B"], 3: ["B"] },
+        },
+        ...changes,
+      },
+    })(r);
+  const dam = show(row("1", "Dam"));
+  assert.ok(dam.includes("Reservoir · LAKE"));
+  // The last day with any reading, not the last day of the file.
+  assert.ok(dam.includes("Daily reading · 2026-12-26"));
+  assert.ok(dam.includes("<span>Water elevation</span><b>11 m</b>"));
+  // Storage was not read that day, and the day before does not stand in.
+  assert.ok(dam.includes("<span>Usable storage</span><b>—</b>"));
+  assert.ok(dam.includes("2026-12-25 50%, 2026-12-26 —, 2026-12-27 —"));
+  assert.equal(dam.match(/class="read"/g).length, 1);
+  assert.ok(!dam.includes("Shared with"));
+  assert.ok(!dam.includes("older than the generation"));
+  const late = show(row("1", "Dam"), { times: ["2026-12-29 23:00:00"] });
+  assert.ok(late.includes("older than the generation"));
+  const river = show(row("2", "North"));
+  assert.ok(river.includes("Shared with South."));
+  assert.ok(!river.includes("Usable storage</span>"));
+  assert.ok(river.includes("usable storage is not shown"));
+  assert.ok(show(row("4", "Silent")).includes("no recent reservoir readings"));
+  assert.equal(show(row("5", "Small")), "");
+  assert.equal(show(row("1", "Farm", "wind")), "");
+  assert.equal(show(row("1", "Dam"), {}, true), "");
+  // The published file gains this block only after its next daily run.
+  assert.equal(show(row("1", "Dam"), { reservoirs: undefined }), "");
+});
+test("plant lookups reject unsupported countries", async () => {
   const { plantSnapshot } = await import("../worker/cloud.mjs");
   assert.equal((await plantSnapshot("plants-elsewhere")).status, 404);
   assert.equal((await request("api/plants-de")).status, 404);
@@ -6116,6 +6255,103 @@ test("outage disk area follows customer share and has no invented denominator", 
   assert.equal(outagePercent({ n: 1, total: 1854 }), "0.0539%");
   for (const total of [undefined, 0, 1, NaN, Infinity])
     assert.equal(outageSymbol({ n: 2, total }), "");
+});
+test("medical equipment counts appear only in large outages and never as people affected", async () => {
+  const source = await fs.readFile("src/app.js", "utf8"),
+    built = JSON.parse(await fs.readFile("dist/public/us-dme.json", "utf8")),
+    index = JSON.parse(await fs.readFile("src/uscountyindex.json", "utf8")),
+    asked = [],
+    geometry = {};
+  const cut = (from, to) =>
+    source.slice(source.indexOf(from), source.indexOf(to));
+  const env = {
+    geometry,
+    data: {},
+    language: "en",
+    needGeo: (key) => asked.push(key),
+    num: (n) => n.toLocaleString("en-US"),
+    ext: (url, name) => name,
+    pomUrl: "",
+    massUrl: "",
+    dmeUrl: "",
+    locale: () => "en-US",
+  };
+  env.t = (pt, en) => (env.language === "pt" ? pt : en);
+  const panel = vm.runInNewContext(
+    cut("function outageShare(", "function outageSymbol(") +
+      cut("function usPowerInfo(", "async function usAlerts(") +
+      ";usPowerInfo",
+    env,
+  );
+  const text = (a) =>
+    panel({ id: "23009", county: "MEC009", source: "pom", providers: [], ...a })
+      .replace(/<[^>]+>/g, "");
+  const large = { n: 100, total: 2000 };
+  for (const a of [{ n: 99, total: 1000 }, { n: 100, total: 2001 }, { n: 900 }])
+    assert.doesNotMatch(text(a), /Medicare/);
+  assert.equal(asked.length, 0);
+  assert.doesNotMatch(text(large), /Medicare/);
+  assert.deepEqual(asked, ["us-dme"]);
+  geometry["us-dme"] = {
+    at: "2026-12-15",
+    rows: { 23009: 1727, 1: 11, 2: 0, 3: 99, 4: 100 },
+  };
+  assert.match(
+    text(large),
+    /1,727 county residents have Medicare claims for powered medical equipment\. How many lost power is unknown\.HHS emPOWER · Dec 15, 2026/,
+  );
+  assert.match(text({ ...large, id: "1" }), /Up to 11 county residents/);
+  assert.match(text({ ...large, id: "3" }), /Up to 99 county residents/);
+  assert.doesNotMatch(text({ ...large, id: "4" }), /Up to/);
+  for (const id of ["2", "09110"])
+    assert.doesNotMatch(text({ ...large, id }), /Medicare/);
+  env.language = "pt";
+  assert.match(
+    text(large),
+    /1,727 moradores do condado .*Medicare\. Não se sabe quantos estão sem luz\.HHS emPOWER · Dec 15, 2026/,
+  );
+  assert.match(text({ ...large, id: "3" }), /Até 99 moradores/);
+  assert.match(built.at, /^20\d\d-\d\d-\d\d$/);
+  const codes = Object.keys(built.rows);
+  assert.ok(codes.length >= 0.95 * Object.keys(index).length);
+  assert.ok(codes.every((c) => index[c]));
+  assert.ok(
+    Object.values(built.rows).every(
+      (n) => Number.isSafeInteger(n) && (n === 0 || n >= 11),
+    ),
+  );
+});
+test("a late file refreshes only the open panel that uses it", async () => {
+  const source = await fs.readFile("src/app.js", "utf8");
+  for (const [us, k, expected] of [
+    [true, "power", 1],
+    [true, "river", 0],
+    [false, "river", 1],
+    [false, "power", 0],
+    [true, undefined, 0],
+  ]) {
+    let details = 0;
+    const needGeo = vm.runInNewContext(
+      source.slice(
+        source.indexOf("function needGeo("),
+        source.indexOf("function matchRiver("),
+      ) + ";needGeo",
+      {
+        us,
+        selected: k && { k },
+        geometry: {},
+        geoPending: new Set(),
+        get: async () => ({}),
+        draw() {},
+        detail: () => details++,
+        setTimeout() {},
+      },
+    );
+    needGeo("file");
+    needGeo("file");
+    await new Promise((done) => setImmediate(done));
+    assert.equal(details, expected);
+  }
 });
 test("CPFL keeps municipalities it spells differently and drops mismatched codes", async () => {
   const source = await fs.readFile("src/feeds.mjs", "utf8");
@@ -7395,6 +7631,141 @@ test("smoke loads on request, in Brazil only, and never feeds alerts", async () 
     "application/javascript; charset=UTF-8",
   );
 });
+const damsModule = async (extra = {}) => {
+  const env = { window: {}, Date, ...extra };
+  vm.runInNewContext(await fs.readFile("src/dams.js", "utf8"), env);
+  return env.window.geowatchDams;
+};
+test("the bundled mining dams are readable, translated and carry no operator", async () => {
+  const { describe, grades, levels, parse, words } = await damsModule(),
+    body = await (await request("dams-br.json")).json(),
+    { rows, time } = parse(body);
+  assert(rows.length > 0 && time > Date.parse("2026-12-01"));
+  for (const row of rows) {
+    assert.deepEqual(Object.keys(row).sort(), [
+      "city", "damage", "id", "lat", "level", "lng", "method", "name", "reason", "risk", "situation", "state",
+    ]);
+    const lines = describe(row, (_, e) => e);
+    assert.equal(lines[0], levels[row.level].en);
+    for (const grade of [row.risk, row.damage]) assert(grades[grade], grade);
+    for (const term of [row.situation, row.method, ...row.reason.split("; ")])
+      assert(!term || term === "Desconhecido" || words[term], term);
+  }
+  assert.throws(() => parse({}));
+  assert.throws(() => parse({ at: "2026-12-25", rows: [] }));
+  assert.throws(() => parse({ at: "2026-12-25", rows: [rows[0], rows[0]] }));
+  assert.throws(() => parse({ at: "2026-12-25", rows: [{ ...rows[0], level: "none" }] }));
+});
+test("the dam label always dates the copy and says when it is old or missing", async () => {
+  const { label } = await damsModule(),
+    en = (_, e) => e,
+    time = Date.parse("2026-12-25T12:00:00Z"),
+    rows = [{}, {}];
+  assert.equal(label({ now: time, time: 0, rows: [] }, en), "loading…");
+  assert.equal(label({ now: time, time: 0, rows: [], failed: true }, en), "unavailable");
+  assert.equal(label({ now: time, time, rows }, en), "2 dams · copy from Dec 25, 2026");
+  assert.match(label({ now: time + 31 * 86400000, time, rows }, en), /may be out of date$/);
+});
+test("the dam panel keeps its cautions, marks every level, escapes names and stops when removed", async () => {
+  const { caution, levels } = await damsModule();
+  assert.deepEqual(
+    Object.entries(levels).map(([key, { mark }]) => key + mark).join(),
+    "emergency33,emergency22,emergency11,alertA",
+  );
+  assert.match(caution((p) => p), /não ordem de evacuação\. Fora da lista não quer dizer segura\..*Defesa Civil \(199\)/);
+  assert.match(caution((_, e) => e), /not an evacuation order\. A dam not listed is not necessarily safe\..*civil defense \(199\)/);
+  const element = () => ({
+      children: Array.from({ length: 7 }, () => ({ textContent: "" })),
+      link: { textContent: "" },
+      classList: { toggle() {} },
+      isConnected: true,
+      querySelector() {
+        return this.link;
+      },
+      remove() {
+        this.isConnected = false;
+      },
+    }),
+    node = element(),
+    marks = [],
+    dialogs = [],
+    calls = [],
+    timers = [],
+    row = { id: 1, name: "<img src=x>", city: "Mariana", state: "MG", level: "alert", risk: "Alta", damage: "Alta", lat: -20, lng: -43 },
+    rows = [row, { ...row, id: 2, name: "Other", level: "emergency3" }],
+    group = { addTo: () => group, clearLayers() {}, remove() {} };
+  let fail = true;
+  const start = await damsModule({
+      AbortController,
+      AbortSignal,
+      setTimeout: (run, delay) => timers.push([run, delay]),
+      clearTimeout() {},
+      document: { createElement: () => node, querySelector: () => ({ before() {} }) },
+      fetch: async (url, options) => {
+        calls.push([url, options.signal]);
+        return { ok: !fail, status: 500, json: async () => ({ at: "2026-12-25", rows }) };
+      },
+      L: {
+        layerGroup: () => group,
+        divIcon: (options) => options,
+        marker: (_, options) => {
+          const mark = {
+            offset: options.zIndexOffset,
+            bindTooltip: (text) => ((mark.text = text), mark),
+            on: (_, run) => ((mark.click = run), mark),
+            addTo: () => mark,
+            getElement: () => null,
+            setZIndexOffset: (offset) => (mark.offset = offset),
+          };
+          marks.push(mark);
+          return mark;
+        },
+      },
+    }),
+    overlay = start(
+      { getPane: () => ({ style: {} }) },
+      {
+        t: (_, e) => e,
+        esc: (s) => String(s).replaceAll("<", "&lt;"),
+        dialog: (...parts) => dialogs.push(parts),
+        close() {},
+      },
+    ),
+    settle = () => new Promise((done) => setImmediate(done));
+  await settle();
+  assert.equal(node.children[1].textContent, "unavailable");
+  assert.equal(timers[0][1], 60000);
+  fail = false;
+  await timers[0][0]();
+  assert.equal(calls[1][0], "/dams-br.json");
+  assert.equal(node.children[5].textContent, caution((_, e) => e));
+  assert(marks[1].offset > marks[0].offset);
+  assert(!marks[0].text().includes("<img"));
+  marks[0].click();
+  assert(marks[0].offset > marks[1].offset);
+  assert.match(node.children[3].textContent, /Alert level\nMariana, MG/);
+  node.children[4].onclick();
+  assert(!dialogs[0][1].includes("<img") && dialogs[0][1].includes("&lt;img"));
+  overlay.remove();
+  assert.equal(calls[1][1].aborted, true);
+  assert.equal(node.isConnected, false);
+});
+test("mining dams load on request, in Brazil only, and never feed alerts", async () => {
+  const app = await fs.readFile("src/app.js", "utf8"),
+    code = await fs.readFile("src/dams.js", "utf8"),
+    html = await fs.readFile("src/index.html", "utf8");
+  assert(!html.includes("dams.js"));
+  assert.match(app, /if \(!us\)\s+\$\("#modes"\)\.insertAdjacentHTML\(\s+"beforeend",\s+'<button data-mode="dams"/);
+  assert.match(app, /damsOn = false;\s+async function toggleDams/);
+  assert.match(app, /dams:\s*toggleDams\b/);
+  assert(!code.includes("geo.anm.gov.br"));
+  for (const file of ["src/feeds.mjs", "cloudflare/notify.mjs", "cloudflare/poll.mjs"])
+    assert(!(await fs.readFile(file, "utf8")).includes("dams"));
+  assert.equal(
+    (await request("dams.js")).headers.get("content-type"),
+    "application/javascript; charset=UTF-8",
+  );
+});
 const wavesModule = async (extra = {}) => {
   const env = { window: {}, URLSearchParams, Date, ...extra };
   vm.runInNewContext(await fs.readFile("src/waves.js", "utf8"), env);
@@ -7690,4 +8061,22 @@ test("swell phase follows the forecast offshore, bends toward the coast and leav
     [0, 1, 3],
   );
   assert.ok(draw([spot(0, [0, 1, 8, null]), spot(600, [0, 1, null, 90])]).sea.every((v) => !v));
+});
+
+test("US wind profiles keep EIA IDs, annual dates and verified counts distinct", async () => {
+  const { us, br } = JSON.parse(await fs.readFile("scripts/search/plants.json", "utf8"));
+  const wind = us.sites.filter((r) => r.kind === "wind");
+  assert.equal(wind.length, us.kinds.wind.count);
+  assert.ok(wind.length >= 1200 && us.turbines >= 70000);
+  assert.ok(us.windTimes.at(-1) < us.times[0]);
+  assert.ok(wind.some((r) => r.previous && !r.history));
+  assert.ok(wind.some((r) => r.history && r.turbineCount));
+  assert.ok(wind.reduce((n, r) => n + (r.turbineCount || 0), 0) <= us.turbines);
+  for (const r of wind) {
+    assert.match(r.id, /^w\d+$/);
+    if (r.previous) assert.equal(r.previous.length, us.windTimes.length);
+    if (r.history) assert.equal(r.history.length, us.times.length);
+  }
+  assert.ok(br.sites.every((r) => !r.id.startsWith("w")));
+  assert.equal((await request("api/turbines-br")).status, 404);
 });

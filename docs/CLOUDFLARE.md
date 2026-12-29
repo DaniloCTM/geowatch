@@ -36,11 +36,11 @@ npx wrangler r2 bucket lifecycle add geowatch-snapshots snapshots-2d snapshots/ 
 npx wrangler r2 bucket lifecycle add geowatch-snapshots stations-2d stations/ --expire-days 2
 ```
 
-Generate the ignored production configuration with the actual D1 ID. Only the operator for tokens4humanity.com should use this hostname. Forks must substitute their own hostname. Check the hostname is free of conflicting records or active service before routing traffic. Worker custom domains provision DNS and TLS in the same account. Do not configure a ChatGPT Sites CNAME for this deployment.
+Generate the ignored production configuration with the actual D1 ID. Only the operator for geowatch.cc should use this hostname. Forks must substitute their own hostname. Check the hostname is free of conflicting records or active service before routing traffic. Worker custom domains provision DNS and TLS in the same account. Do not configure a ChatGPT Sites CNAME for this deployment.
 
 ```sh
 export GEOWATCH_DATABASE_ID='replace-with-real-d1-uuid'
-export GEOWATCH_HOST='geo.tokens4humanity.com'
+export GEOWATCH_HOST='geowatch.cc'
 npm run cf:config
 npm run build
 npx wrangler d1 migrations apply geowatch --remote --config wrangler.production.jsonc
@@ -50,11 +50,29 @@ npx wrangler deploy --config wrangler.production.jsonc
 
 Keep credentials in the CLI keychain or CI secrets. The site has no admin endpoint. After propagation verify the certificate, R2 writes, queue backlog and D1 last_ok values over two cycles. If delivery fails, inspect Worker logs and the last_error field before retrying. Roll back a code regression with the previous Worker version. Keep D1 migrations backward compatible. Pause a failing adapter by setting enabled to 0 in D1. Re-enable with enabled set to 1 and due set to 0.
 
-### Production domain redirect
+## Automatic releases on main
 
-The canonical map and email links use `https://geo.tokens4humanity.com`. The production config keeps the old custom domain attached for DNS and TLS. A separate [Worker route](../wrangler.redirect.jsonc) takes precedence on that hostname and returns HTTP 308 to the same path and query on the new host. The browser carries over fragments such as confirmation and unsubscribe links. Never log those links.
+[Deploy Geowatch](../.github/workflows/deploy.yml) runs for pushes to `main` in `Tokens4Humanity/geowatch`. This includes merged pull requests. Pull request branches, forks, tags and daily `observations` updates cannot trigger a production release. The workflow can also be started from the Actions tab on `main`.
 
-Only the Tokens4Humanity operator should deploy this route. After verifying the new hostname, run `npx wrangler deploy --config wrangler.redirect.jsonc` once and whenever the redirect changes. Check `curl -I 'https://geowatch.tokens4humanity.com/?country=US'` for a single redirect to `https://geo.tokens4humanity.com/?country=US`. Forks should skip this step.
+A clean runner installs the locked dependencies, tests the app and data importers, audits the sitemap, builds the site and applies every migration to a local D1 database. A second runner builds the same commit, checks the production configuration with Wrangler and confirms the existing Worker domain and D1 database. It checks that the commit is still current before applying pending D1 migrations and deploying the Worker, assets, schedules and queue bindings. Releases run one at a time. GitHub may replace a waiting run with a newer push.
+
+The `production` GitHub environment must allow only the `main` branch. Store these three secrets there.
+
+| Secret | Purpose |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Account that owns the Worker and its bindings |
+| `GEOWATCH_DATABASE_ID` | UUID of the existing Geowatch D1 database |
+| `CLOUDFLARE_API_TOKEN` | Dedicated [Cloudflare token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) scoped to that account with Workers Scripts, D1 and Queues edit permissions |
+
+These permissions extend to other resources in the same account. Review all changes to workflows, scripts, dependencies and migrations before they reach `main`. Keep application secrets in Cloudflare. Do not copy a personal OAuth session, billing permissions or a global key to GitHub. The workflow omits custom domains from its generated configuration and leaves owner-managed redirects in place.
+
+After publication, [live checks](../scripts/verify-release.mjs) compare public assets, the sitemap and representative pages against the build and check the country API. A failure at this stage can mean the new version is already serving traffic. Check the Worker version and migration status before retrying. Use **Run workflow** on the current `main` to retry after fixing credentials. For code regressions, revert the change on `main` and let the workflow release the fix. Keep migrations compatible with the previous Worker because a code rollback will not undo D1 changes.
+
+## Production domain
+
+The app, canonical URLs and email links use `https://geowatch.cc`. Check that the generated configuration contains only this custom domain. The email sender is `alerts@geowatch.cc`. Changing the web address does not require migrating D1, R2 or the queue.
+
+The domain owner manages both earlier addresses, `geo.tokens4humanity.com` and `geowatch.tokens4humanity.com`, separately. Never add either one to an app deployment. During a domain transition, attach the new address independently and deploy the Worker code without reconciling its custom domains until the owner has moved the old ones. The [reference handler](../cloudflare/redirect.mjs) describes the expected permanent redirects and is not deployed with the app. Preserve paths, query strings and browser fragments, including old confirmation and unsubscribe links. Never log those links.
 
 The subscription records stay in the same D1 database. Browser storage belongs to each hostname, so someone who verified on the old site may need to verify again to manage alerts on the new one. Existing alerts continue.
 
@@ -149,13 +167,15 @@ The browser requests this history only when someone opens **Sources** from the a
 
 ## Daily generation imports
 
-The [GitHub workflow](../.github/workflows/observations.yml) runs at 12:37 UTC daily or on manual dispatch. The runner downloads large public files and uses [generation.py](../scripts/generation.py) to build one compact JSON file per country. The separate [observations branch](https://github.com/Tokens4Humanity/geowatch/tree/observations) keeps large inputs and daily changes out of the application bundle. It needs Actions write access to this branch. No Cloudflare credentials are used by the workflow. The Cloudflare Worker streams a fixed country file on demand through its edge cache for up to an hour. Browser caching lasts 30 minutes. This path does not use R2. A fork needs its own observations branch and must point plantSnapshot at it.
+The [GitHub workflow](../.github/workflows/observations.yml) runs at 12:37 UTC daily or on manual dispatch. The runner downloads large public files and uses [generation.py](../scripts/generation.py) to build one compact JSON file per country and a separate US turbine inventory. The separate [observations branch](https://github.com/Tokens4Humanity/geowatch/tree/observations) keeps large inputs and daily changes out of the application bundle. It needs Actions write access to this branch. No Cloudflare credentials are used by the workflow. The Cloudflare Worker streams a fixed country file on demand through its edge cache for up to an hour. Browser caching lasts 30 minutes. This path does not use R2. A fork needs its own observations branch and must point plantSnapshot at it.
+
+US wind farms are part of `us.json`. The previous annual survey is stored separately in `windArchive` so its dates remain accurate. The detailed USWTDB inventory in `us-wind.json` loads through `/api/turbines-us` at zoom 11 or higher in the US plant view with Wind or All types selected. It groups points into one-degree cells and reuses shared specifications. A failed or truncated USWTDB download retains the previous file and flags the workflow while allowing the EIA update to proceed. No additional polling Worker, D1 table or R2 bucket is required.
 
 A failed country import preserves its previous file and allows the other country to publish. The builder rejects older registry and generation dates and implausibly short indexes. If ANEEL times out, the most recent published Brazilian registry remains usable with newer ONS readings. Check the registry, generation, demand and interruption dates separately. Follow failed workflow runs and check that upstream columns and date formats still match. No browser needs to remain open. See [source notes](SOURCES.md) for units and coverage.
 
 ## Email alerts
 
-The [production configuration](../scripts/production.mjs) enables Cloudflare Email Sending for `alerts@tokens4humanity.com` on the canonical deployment. On first installation apply all D1 migrations and set a high-entropy `ALERT_SECRET` with Wrangler secret put before accepting signup. Keep it in the secret store. Replacing it without migrating encrypted mailboxes will break delivery and existing credentials. Forks must set their own host, sending domain, links and limits. The static preview and local fixtures cannot send real mail. To pause delivery set EMAIL_ENABLED to false and redeploy. Pending requests stay in D1.
+The [production configuration](../scripts/production.mjs) enables Cloudflare Email Sending for `alerts@geowatch.cc` on the canonical deployment. On first installation apply all D1 migrations and set a high-entropy `ALERT_SECRET` with Wrangler secret put before accepting signup. Keep it in the secret store. Replacing it without migrating encrypted mailboxes will break delivery and existing credentials. Forks must set their own host, sending domain, links and limits. The static preview and local fixtures cannot send real mail. To pause delivery set EMAIL_ENABLED to false and redeploy. Pending requests stay in D1.
 
 ### Signup lifecycle
 
@@ -175,17 +195,17 @@ The [templates](../cloudflare/mail-templates.mjs) render English and Brazilian P
 
 ### When an email qualifies
 
-After each successful poll, a separate queue message references the feed and snapshot version. [Matching](../cloudflare/notify.mjs) reads up to 40 active subscriptions per page from the same country. It rejects superseded, stale, delayed or archived snapshots. No map visit is required. Publication can be partial. Only actual matching rows can generate notices.
+After a successful poll of an email-enabled feed, a separate queue message references the feed and snapshot version. [Matching](../cloudflare/notify.mjs) reads up to 40 active subscriptions per page from the same country. It rejects superseded, stale, delayed or archived snapshots. No map visit is required. Publication can be partial. Only actual matching rows can generate notices.
 
 | Topic | Trigger | Repeat protection |
 | --- | --- | --- |
-| Public alerts and US tornadoes | The confirmed point falls within a currently active official polygon. A county-only watch cannot trigger mail. | Once per source event ID per subscription within the delivery ledger. A new official ID can trigger an update. |
+| US tornadoes | The confirmed point falls within a currently active official polygon. A county-only watch cannot trigger mail. | Once per source event ID per subscription within the delivery ledger. A new official ID can trigger an update. |
 | Earthquakes | None. The USGS list gives one magnitude and one maximum estimated intensity for the whole event. It has no intensity at the pin. | Not applicable. |
 | Fire | A Brazilian hotspot or US incident update less than six hours old within 5 km. For a US incident update that fresh, a point inside the incident's NIFC perimeter or within 5 km of its mapped edge also qualifies when the origin rule does not, provided NIFC reports a mapping time at most 24 hours before the incident update and the incident reports a size. The map hides an outline that lags further until someone selects the incident, so an email never relies on one that is hidden by default. The outline is at most about 30 hours old when a mail goes out. That size bounds the outline at twice the reported acres plus the area of a 5 km circle, so for a very small reported size the bound is still about 19,400 acres. A record edit time never counts as a mapping time. A pin near several qualifying perimeters is mailed about one at a time, starting with a fire it has not heard about, then the nearest. The email names the incident, gives the perimeter date and says a mapped perimeter can lag the real fire edge. An older, undated or unsized perimeter is only drawn on the map. A failing or missing perimeter snapshot, or one past its 30-minute expiry, leaves the origin rule only. | One per six hours for the origin rule. A perimeter match mails at most once per mapped version and not within six hours of another perimeter email about the same fire or of any origin email. It never starts the cooldown of an origin email, so an incident whose origin moves near the pin can mail again within six hours. It does use the shared [mail budget](#mail-budget-and-operations). A subscriber gets at most one fire email per poll. Perimeter mail stays within the [limits below](#mail-budget-and-operations). |
-| Rivers | Flood stage or higher within 5 km, measured less than three hours ago. Brazil also requires a dated station detail. Rising or above-average readings alone do not qualify. | One per reported severity per 12 hours. A higher severity can trigger sooner. |
+| Rivers | Flood stage or higher within 5 km, measured less than three hours ago. Brazil also requires a dated station detail. Gauges at flood stage are checked by severity, then distance, until one has a recent reading. Rising or above-average readings alone do not qualify. | One per reported severity per 12 hours. A higher severity can trigger sooner. |
 | Power | A CPFL or RGE emergency under 45 minutes old in the same named neighborhood and municipality, or a confirmed unplanned Copel incident within 1 km in the same municipality. Exclude rural reports, rural subscriber addresses and generic district matches. | One per six hours. |
 
-A city-wide count, county estimate or generation loss cannot establish which homes lost power. All country topics are preselected. The user can uncheck any topic, and email consent is separate. Power preferences can be saved outside current coverage. Delivery requires a qualifying local report. A river can flood downstream and spare nearby homes on higher ground. A published flood warning covering the pin can reach users through public alerts independently of the gauge radius.
+A city-wide count, county estimate or generation loss cannot establish which homes lost power. All available email topics are preselected. The user can uncheck any topic, and email consent is separate. Power preferences can be saved outside current coverage. Delivery requires a qualifying local report. A river can flood downstream and spare nearby homes on higher ground. General public alerts from Brazilian Civil Defense and the US National Weather Service remain on the map only. The shared US feed can send only the separate tornado topic.
 
 ### Mail budget and operations
 

@@ -72,6 +72,12 @@ export const countries = {
         "Veja a distribuição de aerossóis sobre o Brasil nas imagens de satélite e compare com os focos de queimadas registrados na região.",
         "A medida inclui poeira e poluição em toda a coluna de ar. Nuvens podem impedir a leitura. A imagem não mede a qualidade do ar ao nível da rua.",
       ],
+      dams: [
+        "mining-dams",
+        "Barragens de mineração em alerta",
+        "Veja no mapa as barragens de mineração do Brasil que a Agência Nacional de Mineração lista em nível de alerta ou de emergência.",
+        "O mapa usa uma cópia datada e o nível pode ter mudado. Uma barragem fora da lista não é necessariamente segura. Em emergência, siga as sirenes e a Defesa Civil (199).",
+      ],
       waves: [
         "coastal-waves",
         "Ondas no litoral brasileiro",
@@ -89,6 +95,7 @@ export const countries = {
     states:
       "AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming",
     kinds: {
+      wind: "Wind farms and turbines",
       gas: "Natural gas power plants",
       coal: "Coal power plants",
       thermal: "Other thermal power plants",

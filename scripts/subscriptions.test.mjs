@@ -13,14 +13,14 @@ import {
   openMailbox,
 } from "../cloudflare/subscriptions.mjs";
 import { deliverAlert, edgeCap } from "../cloudflare/email.mjs";
-import { matchEvents, notifyPage, rankPicks } from "../cloudflare/notify.mjs";
+import { matchEvents, notifyPage, rankPicks, topicFor } from "../cloudflare/notify.mjs";
 
 const data = {
   country: "BR",
   postal: "01310-100",
   email: "sample@fixture.net",
   consent: true,
-  topics: ["alert", "fire", "river"],
+  topics: ["fire", "river"],
   lang: "pt",
   lat: -23.561,
   lng: -46.656,
@@ -29,7 +29,7 @@ const preview = async (f) => {
   const r = await f.call("region", data);
   assert.equal(r.city, "São Paulo");
   assert.equal(r.area, "Bela Vista");
-  assert.deepEqual(r.topics, ["alert", "fire", "river", "power"]);
+  assert.deepEqual(r.topics, ["fire", "river", "power"]);
 };
 const begin = async (f) => {
   await preview(f);
@@ -68,6 +68,7 @@ test("postal format, missing entries, correct country and prior preview required
     { consent: false },
     { topics: [] },
     { topics: ["tornado"] },
+    { topics: ["alert"] },
     { website: "bait" },
     { lat: 0 },
     { email: "missing-domain" },
@@ -148,6 +149,46 @@ test("five failed guesses, expiry, resend rotation and pending cleanup", async (
   assert.equal(f.db.prepare("SELECT count(*) n FROM signup_codes").get().n, 1);
   assert.equal(f.db.prepare("SELECT proof FROM signup_codes").get().proof, "");
 });
+test("a stale or failed gauge does not hide a fresh one at flood stage nearby", async () => {
+  const now = Date.now(),
+    hour = 3600000;
+  const near = { ...data, name: "Near", q: "near", rank: 4 };
+  const far = { ...near, name: "Far", q: "far", lat: data.lat + 0.02 };
+  const run = async (rows, times) => {
+    const asked = [];
+    const events = await matchEvents(
+      "river",
+      { rows, at: now },
+      { ...data, topics: ["river"] },
+      now,
+      async (q) => {
+        asked.push(q);
+        return times[q] && { t: now - times[q] * hour };
+      },
+    );
+    return [events.map((e) => e.key + " " + e.detail.split(" · ")[0]), asked];
+  };
+  for (const old of [3, 200, undefined])
+    assert.deepEqual(await run([far, near], { near: old, far: 1 }), [
+      ["stage-4 Far"],
+      ["near", "far"],
+    ]);
+  // The nearest fresh gauge still wins, without extra station requests.
+  assert.deepEqual(await run([far, near], { near: 1, far: 1 }), [
+    ["stage-4 Near"],
+    ["near"],
+  ]);
+  // Severity comes before distance.
+  assert.deepEqual(await run([near, { ...far, rank: 5 }], { near: 1, far: 1 }), [
+    ["stage-5 Far"],
+    ["far"],
+  ]);
+  assert.deepEqual((await run([far, near], { near: 4, far: 4 }))[0], []);
+  assert.deepEqual(
+    await run([near, { ...far, rank: 3 }], { near: 4, far: 1 }),
+    [[], ["near"]],
+  );
+});
 test("incident coverage, flood stage, stale readings, opt-in and country isolation", async () => {
   const now = Date.now();
   const s = {
@@ -175,21 +216,29 @@ test("incident coverage, flood stage, stale readings, opt-in and country isolati
     end: now + 60000,
     event: "Storm",
   };
-  assert.equal((await events("alert", r)).length, 1);
+  const us = { ...s, country: "US", topics: ["alert", "tornado", "river"] };
+  const tornado = { ...r, event: "Tornado Warning", tornado: true };
+  assert.equal(topicFor("alert"), undefined);
+  assert.equal(topicFor("usalert"), "tornado");
+  assert.deepEqual(await events("alert", r, {}, { ...s, topics: ["alert"] }), []);
+  assert.deepEqual(await events("usalert", r, {}, us), []);
+  assert.deepEqual(await events("usalert", tornado, {}, { ...us, topics: ["alert"] }), []);
+  assert.deepEqual(await events("usalert", tornado, {}, { ...us, country: "BR" }), []);
+  assert.deepEqual((await events("usalert", tornado, {}, us)).map(e => e.topic), ["tornado"]);
   for (const other of [
-    { ...r, end: now },
-    { ...r, holes: [[ring]] },
-    { ...r, paths: [] },
+    { ...tornado, end: now },
+    { ...tornado, holes: [[ring]] },
+    { ...tornado, paths: [] },
+    { ...tornado, kept: true },
   ])
-    assert.equal((await events("alert", other)).length, 0);
+    assert.equal((await events("usalert", other, {}, us)).length, 0);
   for (const other of [
     { at: now - 360000 },
     { delayed: true },
     { backup: true },
   ])
-    assert.equal((await events("alert", r, other)).length, 0);
-  assert.equal((await events("usalert", r)).length, 0);
-  assert.equal((await events("alert", r, {}, { ...s, lat: -24.1 })).length, 0);
+    assert.equal((await events("usalert", tornado, other, us)).length, 0);
+  assert.equal((await events("usalert", tornado, {}, { ...us, lat: -24.1 })).length, 0);
   assert.equal((await events("river", { ...s, rank: 3 })).length, 0);
   assert.equal((await events("river", { ...s, rank: 4 })).length, 1);
   assert.equal(
@@ -232,17 +281,58 @@ test("incident coverage, flood stage, stale readings, opt-in and country isolati
       .length,
     1,
   );
-  const us = { ...s, country: "US", topics: ["tornado", "river"] };
-  assert.equal(
-    (await events("usalert", { ...r, tornado: true }, {}, us)).length,
-    1,
-  );
-  assert.equal((await events("usalert", r, {}, us)).length, 0);
   assert.equal(
     (await events("usriver", { ...s, rank: 5, t: now - 10800000 }, {}, us))
       .length,
     0,
   );
+});
+test("retired public alerts cannot consume quota or send from old queue jobs", async () => {
+  const f = fixture();
+  await notifyPage({ ...f.env, DB: null }, { id: "alert", token: "old" });
+  assert.equal(await deliverAlert(f.env, { topic: "alert" }), "disabled");
+  const region = await f.call("region", { country: "US", postal: "10001" });
+  const { id } = await f.call("start", { ...data, ...region, lang: "en", topics: ["tornado"] });
+  await f.call("confirm", { id, code: f.sent[0].text.match(/\b\d{4}\b/)[0] });
+  f.db.exec(`UPDATE subscriptions SET settings=json_set(settings,'$.topics',json('["alert","tornado"]'))`);
+  const job = { id: "usalert", token: "test" };
+  const key = "snapshots/usalert/test.json";
+  const now = Date.now();
+  const paths = [[[40, -75], [41, -75], [41, -73], [40, -73]]];
+  const r = { id: "public", t: now - 1, end: now + 60000, paths, event: "Storm Warning", source: "NWS" };
+  f.store.set(key, { at: now, rows: [r, { ...r, id: "tornado", event: "Tornado Warning", tornado: true }] });
+  f.db.prepare("UPDATE sources SET object_key=?,last_ok=unixepoch() WHERE id='usalert'").run(key);
+  await notifyPage(f.env, job);
+  assert.equal(f.sent.length, 2);
+  assert.match(f.sent[1].subject, /Tornado Warning/);
+  assert.equal(f.db.prepare("SELECT count(*) n FROM email_attempts").get().n, 2);
+});
+test("retiring public mail preserves active and pending subscriptions and other choices", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("cloudflare/migrations/0011_retire_public_alert_mail.sql", "utf8");
+  for (const active of [true, false]) {
+    const f = fixture();
+    const challenge = await begin(f);
+    const token = linkFrom(f.sent[0]);
+    const table = active ? "subscriptions" : "signup_codes";
+    const auth = active ? await f.call("confirm", challenge) : null;
+    f.db.exec(`UPDATE ${table} SET settings=json_set(settings,'$.topics',json('["fire","alert","river"]'))`);
+    const read = () => f.db.prepare("SELECT * FROM " + table).get();
+    const before = read();
+    const choices = async () => active
+      ? (await f.call("manage", { country: "BR", access: auth.access })).selected
+      : (await f.call("review", { token })).topics;
+    assert.deepEqual(await choices(), data.topics);
+    f.db.exec(sql);
+    f.db.exec(sql);
+    assert.deepEqual({ ...read() }, {
+      ...before,
+      settings: JSON.stringify({ ...JSON.parse(before.settings), topics: data.topics }),
+    });
+    assert.deepEqual(await choices(), data.topics);
+    if (!active) assert.ok((await f.call("confirm", challenge)).active);
+    assert.equal(f.sent.length, 1);
+  }
 });
 test("only a current publication can mail, duplicate deliveries and unsubscribe are safe", async () => {
   const f = fixture(),
@@ -1575,7 +1665,6 @@ test("signup accepts all country topics, including power where reports are curre
       postal = country === "US" ? "10001" : "01310100";
     const r = await f.call("region", { country, postal });
     const expected = [
-      "alert",
       "fire",
       "river",
       "power",
@@ -1597,7 +1686,7 @@ test("HTML and plain text use the same signup links, keep raw URLs out of view, 
   const msg = f.sent[0];
   assert.deepEqual(msg.from, {
     name: "Geowatch",
-    email: "alerts@tokens4humanity.com",
+    email: "alerts@geowatch.cc",
   });
   assert.ok(msg.html.includes(">" + code + "</div>"));
   assert.match(msg.html, /Revisar alertas/);
@@ -1618,7 +1707,7 @@ test("HTML and plain text use the same signup links, keep raw URLs out of view, 
     const links = [...mail.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(links.length, 2);
     for (const link of links)
-      assert.equal(new URL(link).origin, "https://geo.tokens4humanity.com");
+      assert.equal(new URL(link).origin, "https://geowatch.cc");
     assert.ok(links.every((link) => mail.text.includes(link)));
     assert.ok(links[1].endsWith("#stop/" + removal));
     assert.doesNotMatch(mail.html, /<img|<script/);
@@ -1657,7 +1746,7 @@ test("only the verified browser can manage topics, without resending or changing
   assert.deepEqual(before.selected, data.topics);
   assert.equal(before.email, undefined);
   assert.equal(before.lat, undefined);
-  for (const topics of [[], ["tornado"], ["anything"], null, "fire"]) {
+  for (const topics of [[], ["alert"], ["tornado"], ["anything"], null, "fire"]) {
     assert.equal(
       (await f.call("preferences", { ...cred, topics })).error,
       "topics",
@@ -1776,14 +1865,62 @@ test("outage mail skips rural reports, generic labels, and distant incidents in 
 
 test("legacy Geowatch links keep their path and query on the canonical HTTPS host", async () => {
   const { default: redirect } = await import("../cloudflare/redirect.mjs");
-  const home = "https://geo.tokens4humanity.com";
-  for (const path of ["/", "/?country=US", "/a%20b?x=%2F&x=2", "//example.org/", "/api/signup/stop/test"]) {
-    const req = new Request("http://geowatch.tokens4humanity.com" + path, {
-      method: path.startsWith("/api/") ? "POST" : "GET",
-    });
-    const res = redirect.fetch(req);
-    assert.equal(res.status, 308);
-    assert.equal(res.headers.get("location"), home + path);
+  const home = "https://geowatch.cc";
+  for (const host of ["geo.tokens4humanity.com", "geowatch.tokens4humanity.com"]) {
+    for (const path of ["/", "/?country=US", "/a%20b?x=%2F&x=2", "//example.org/", "/api/signup/stop/test"]) {
+      const req = new Request("http://" + host + path, {
+        method: path.startsWith("/api/") ? "POST" : "GET",
+      });
+      const res = redirect.fetch(req);
+      assert.equal(res.status, 308);
+      assert.equal(res.headers.get("location"), home + path);
+    }
   }
   assert.equal(redirect.fetch(new Request(home)).status, 404);
+});
+
+test("app deployments only claim the canonical domain and leave the redirect independent", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, copyFile, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const cwd = await mkdtemp(join(tmpdir(), "geowatch-config-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await copyFile("wrangler.jsonc", join(cwd, "wrangler.jsonc"));
+  const generate = (host, ...flags) =>
+    spawnSync(process.execPath, [resolve("scripts/production.mjs"), ...flags], {
+      cwd,
+      env: {
+        GEOWATCH_DATABASE_ID: "12345678-1234-1234-1234-123456789abc",
+        GEOWATCH_HOST: host,
+      },
+      encoding: "utf8",
+    });
+  const readConfig = async () =>
+    JSON.parse(await readFile(join(cwd, "wrangler.production.jsonc"), "utf8"));
+  for (const host of ["map.example.org", "geowatch.cc"]) {
+    const result = generate(host);
+    assert.equal(result.status, 0, result.stderr);
+    const config = await readConfig();
+    assert.equal(config.route, undefined);
+    assert.deepEqual(config.routes, [{ pattern: host, custom_domain: true }]);
+  }
+  const canonical = await readConfig();
+  assert.deepEqual(canonical.vars, { EMAIL_ENABLED: "true", EMAIL_ROLLING: "true" });
+  assert.deepEqual(canonical.send_email, [
+    { name: "EMAIL", allowed_sender_addresses: ["alerts@geowatch.cc"] },
+  ]);
+  const release = generate("geowatch.cc", "--existing-domain");
+  assert.equal(release.status, 0, release.stderr);
+  const deployed = JSON.parse(await readFile(join(cwd, "wrangler.release.jsonc"), "utf8"));
+  const { routes, ...codeOnly } = canonical;
+  assert.deepEqual(deployed, codeOnly);
+  assert.notEqual(generate("map.example.org", "--existing-domain").status, 0);
+  assert.deepEqual(await readConfig(), canonical);
+  for (const host of ["geo.tokens4humanity.com", "geowatch.tokens4humanity.com"]) {
+    const legacy = generate(host);
+    assert.notEqual(legacy.status, 0);
+    assert.match(legacy.stderr, /reserved for redirects/);
+    assert.deepEqual(await readConfig(), canonical);
+  }
 });

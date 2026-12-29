@@ -30,6 +30,11 @@ export default {
         "/geowatch-v29.js",
         "/geowatch-v30.js",
         "/geowatch-v31.js",
+        "/geowatch-v32.js",
+        "/geowatch-v33.js",
+        "/geowatch-v34.js",
+        "/geowatch-v35.js",
+        "/geowatch-v36.js",
       ].includes(url.pathname)
         ? "/app.js"
         : url.pathname;
@@ -58,7 +63,7 @@ export default {
             "cache-control":
               path === "/"
                 ? "no-store"
-                : /\.webp$|^\/(municipal|reaches|channels|uscounties|risk-sp|risk-ibge)\.json$/.test(
+                : /\.webp$|^\/(municipal|reaches|channels|uscounties|us-dme|risk-sp|risk-ibge)\.json$/.test(
                       path,
                     )
                   ? "private, max-age=86400"
@@ -69,7 +74,7 @@ export default {
         },
       );
     }
-    if (path === "/api/plants-br" || path === "/api/plants-us")
+    if (path === "/api/plants-br" || path === "/api/plants-us" || path === "/api/turbines-us")
       return plantSnapshot(path.slice(5));
     let key = path.split("/").pop();
     if (
@@ -99,7 +104,9 @@ export default {
         if (!read) {
           if (!key.startsWith("us"))
             cities ??= JSON.parse(assets["/cities.json"][1]);
-          read = collect(key, cities, q).finally(() => pending.delete(id));
+          read = collect(key, cities, q)
+            .then((next) => (key === "alert" ? keepAlerts(item?.rows || [], next) : next))
+            .finally(() => pending.delete(id));
           pending.set(id, read);
         }
         item = await read;

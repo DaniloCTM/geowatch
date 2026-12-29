@@ -1,0 +1,93 @@
+name: Deploy Geowatch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt a release between a database migration and Worker activation.
+concurrency:
+  group: geowatch-production-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+jobs:
+  check:
+    if: github.repository == 'Tokens4Humanity/geowatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test the app and audit the sitemap
+        run: npm test
+      - name: Test data importers
+        run: |
+          python -m pip install --only-binary=:all: osmium==4.4.0
+          python -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build, validate and test migrations on an empty local D1 database
+        run: |
+          npm run cf:check
+          npm run validate
+          node_modules/.bin/wrangler d1 migrations apply geowatch --local
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://geowatch.cc
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build the tested commit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Dry run with production bindings and no domain changes
+        env:
+          GEOWATCH_DATABASE_ID: ${{ secrets.GEOWATCH_DATABASE_ID }}
+          GEOWATCH_HOST: geowatch.cc
+        run: |
+          node scripts/production.mjs --existing-domain
+          node_modules/.bin/wrangler deploy --dry-run --config wrangler.release.jsonc
+      - name: Confirm the deployment target and publish current main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEOWATCH_DATABASE_ID: ${{ secrets.GEOWATCH_DATABASE_ID }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          node scripts/check-production.mjs
+          remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$remote" != "$GITHUB_SHA" ]]; then
+            echo "::error::This commit was superseded. Only the current main commit can deploy."
+            exit 1
+          fi
+          config=wrangler.release.jsonc
+          node_modules/.bin/wrangler d1 migrations apply geowatch --remote --config "$config"
+          node_modules/.bin/wrangler deploy --config "$config" --message "Geowatch main $GITHUB_SHA"
+      - name: Verify live assets, sitemap, country pages and API
+        run: node scripts/verify-release.mjs

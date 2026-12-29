@@ -1,4 +1,4 @@
-export const sender = "alerts@tokens4humanity.com";
+export const sender = "alerts@geowatch.cc";
 const reserve = { day: 150, month: 2250 };
 export const edgeCap = {
   fire: 25,
@@ -47,7 +47,8 @@ const backup = `UPDATE email_attempts SET resend_at=unixepoch()
   RETURNING resend_at`;
 
 export async function deliverAlert(env, message, request = fetch) {
-  if (env.EMAIL_ENABLED !== "true" || !env.EMAIL?.send) return "disabled";
+  if (message.topic === "alert" || env.EMAIL_ENABLED !== "true" || !env.EMAIL?.send)
+    return "disabled";
   const { deliveryId, to, subject, text, expires } = message;
   if (
     typeof deliveryId !== "string" ||
