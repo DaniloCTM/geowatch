@@ -3682,6 +3682,7 @@ test("a Brazilian city shows its last water test, the failures and the later tes
       since: 2025,
       from: "2025-12-12",
       to: "2026-12-11",
+      again: { piped: [41.5, 40.2], other: [24.4, 24.5] },
       rows: {
         3205309: ["2026-12-04", 312, 3, 40, 12, 14, 4, 3],
         1100015: ["2025-03-09", 0, 0, 0, 0, 0, 0, 0],
@@ -3722,16 +3723,35 @@ test("a Brazilian city shows its last water test, the failures and the later tes
   const vitoria = en.show({ id: 3205309 });
   assert.match(vitoria, /Last E. coli test on record: December 4, 2026<\/b><br>From December 12, 2025 to December 11, 2026:/);
   assert.match(vitoria, /Piped network: 312 samples, 3 with the bacterium<br>Other supplies, such as wells: 40 samples, 12 with/);
-  assert.match(vitoria, /an address: 14\. Tested there again on a later day: 4\. Without the bacterium that time: 3/);
+  assert.match(
+    vitoria,
+    /Of the 14 samples with the bacterium and an address, 4 have a later test at the same place\. In 3 of them the bacterium did not appear again\. Going back is usually routine/,
+  );
   assert.match(vitoria, /does not say whether the water in your home is safe.*supplier may have tested again/);
   assert.match(en.show({ id: 1100015 }), /March 9, 2025.*no test on record/);
-  assert.doesNotMatch(en.show({ id: 1100015 }), /Tested there again/);
+  assert.doesNotMatch(en.show({ id: 1100015 }), /later test/);
   assert.match(en.show({ id: 1100023 }), /1 sample, none with the bacterium</);
   assert.match(en.show({ id: 1100031 }), /No E\. coli test on record since January 2025\. That does not mean the water is safe/);
   pt.show({ id: 1 });
   await settle();
   assert.match(pt.show({ id: 1 }), /Nenhum teste de E\. coli .*Isso não quer dizer que a água seja segura/);
-  assert.match(pt.show({ id: 3205309 }), /4 de dezembro de 2026.*com endereço: 14\. Testadas lá de novo em outro dia: 4\. Sem a bactéria dessa vez: 3/);
+  assert.match(pt.show({ id: 3205309 }), /4 de dezembro de 2026.*Das 14 amostras com a bactéria e com endereço, 4 têm outro teste depois no mesmo lugar\. Em 3, a bactéria não apareceu de novo\. Voltar ao lugar costuma ser rotina/);
+  for (const [bad, located, again, clean, text] of [
+    [1, 1, 0, 0, "The sample with the bacterium has no later test at the same place."],
+    [1, 1, 1, 1, "The sample with the bacterium has a later test at the same place, without it."],
+    [2, 1, 1, 0, "The sample with the bacterium and an address has a later test at the same place, still with it."],
+    [5, 5, 0, 0, "Of the 5 samples with the bacterium, none has a later test at the same place."],
+    [5, 5, 1, 1, "Of the 5 samples with the bacterium, 1 has a later test at the same place, without it."],
+    [5, 5, 3, 0, "Of the 5 samples with the bacterium, 3 have a later test at the same place, still with it."],
+  ]) {
+    book.rows[1] = ["2026-12-01", 20, bad, 0, 0, located, again, clean];
+    const shown = en.show({ id: 1 });
+    assert(shown.includes(text), shown);
+    assert.equal(shown.includes("usually routine"), again > 0, "there is nothing to explain without a later test");
+  }
+  book.again.other = [40, 20];
+  assert(!en.show({ id: 1 }).includes("usually routine"), "the sentence goes away if a new copy does not support it");
+  delete book.rows[1];
   const down = open(true, async () => {
     throw Error("offline");
   });
@@ -3745,7 +3765,10 @@ test("the bundled water tests cover known cities only and carry no address", asy
   const cities = await (await request("cities.json")).json(),
     book = await (await request("water-tests-br.json")).json(),
     rows = Object.entries(book.rows);
-  assert.deepEqual(Object.keys(book).sort(), ["from", "rows", "since", "to"]);
+  assert.deepEqual(Object.keys(book).sort(), ["again", "from", "rows", "since", "to"]);
+  assert.deepEqual(Object.keys(book.again).sort(), ["other", "piped"]);
+  for (const pair of Object.values(book.again))
+    assert(pair.length === 2 && pair.every((share) => share > 0 && share < 100));
   assert(rows.length > 4000 && Date.parse(book.to) - Date.parse(book.from) === 364 * 86400000);
   for (const [id, row] of rows) {
     assert(cities[id], id);

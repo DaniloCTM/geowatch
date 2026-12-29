@@ -6,7 +6,10 @@ src/water-tests-br.json holds, for each municipality, the day of the last test
 for Escherichia coli on record and seven counts for the last 12 months: samples
 from the piped network and those with the bacterium, the same two for other
 supplies, failed samples with an address, how many of these have a later test
-there, and in how many the next test was clean. City health departments collect
+there, and in how many the next test was clean. For the whole country it also
+holds how often the same place is tested again after a failed sample and after
+a clean one, so the page can say whether a later test means anything. City
+health departments collect
 the samples and report them to Sisagua. The Ministry of Health publishes them.
 
 Water of the piped network collected before treatment is left out, because
@@ -28,6 +31,7 @@ import tempfile
 import unicodedata
 import urllib.request
 import zipfile
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -87,12 +91,36 @@ def samples(rows):
         )
 
 
+def repeats(samples):
+    """Percent with a later test at the same place, after a failed and after a clean sample.
+
+    Each clean sample stands for the failed ones of its city and kind of supply.
+    Otherwise cities that test often would hide the comparison.
+    """
+    result = {}
+    for network in (True, False):
+        groups = defaultdict(lambda: [0, 0, 0, 0])  # failed, tested again, clean, tested again
+        for code, kind, bad, again in samples:
+            if kind == network:
+                row = groups[code]
+                row[0 if bad else 2] += 1
+                row[1 if bad else 3] += again
+        both = [row for row in groups.values() if row[0] and row[2]]
+        total = sum(row[0] for row in both)
+        if not total:
+            continue
+        failed = 100 * sum(row[1] for row in both) / total
+        clean = 100 * sum(row[0] * row[3] / row[2] for row in both) / total
+        result["piped" if network else "other"] = [round(failed, 1), round(clean, 1)]
+    return result
+
+
 def summary(found, codes, today):
     """Count the last 12 months of each city. The keys of codes have six digits."""
     found = [s for s in found if s[2] <= today]
     end = max(s[2] for s in found)
     start = end - timedelta(days=364)
-    towns, failed = {}, []
+    towns, placed = {}, []
     for town, network, day, bad, key in found:
         # The file splits the Federal District into its regions.
         code = codes.get("530010" if town.startswith("53") else town)
@@ -103,19 +131,24 @@ def summary(found, codes, today):
         if day >= start:
             row[1 if network else 3] += 1
             row[2 if network else 4] += bad
-            if bad and key is not None:
-                failed.append((code, day, key))
-    places = {key for _, _, key in failed}
+            if key is not None:
+                placed.append((code, network, day, bad, key))
     tests = defaultdict(dict)  # place: {day: whether any sample had the bacterium}
     for _, _, day, bad, key in found:
-        if key in places:
+        if key is not None:
             tests[key][day] = tests[key].get(day, False) or bad
-    for code, day, key in failed:
-        later = [d for d in tests[key] if d > day]
-        towns[code][5] += 1
-        towns[code][6] += bool(later)
-        towns[code][7] += bool(later) and not tests[key][min(later)]
-    return start, end, {code: [row[0].isoformat(), *row[1:]] for code, row in sorted(towns.items())}
+    days = {key: sorted(found_on) for key, found_on in tests.items()}
+    again = []
+    for code, network, day, bad, key in placed:
+        later = bisect_right(days[key], day)
+        repeated = later < len(days[key])
+        again.append((code, network, bad, repeated))
+        if bad:
+            towns[code][5] += 1
+            towns[code][6] += repeated
+            towns[code][7] += repeated and not tests[key][days[key][later]]
+    rows = {code: [row[0].isoformat(), *row[1:]] for code, row in sorted(towns.items())}
+    return start, end, rows, repeats(again)
 
 
 def check(rows, end, previous=None):
@@ -160,14 +193,20 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(sys.argv[1] if len(sys.argv) > 1 else temporary)
         found = [s for year in (last - 1, last) for s in read(folder, year)]
-    start, end, rows = summary(found, codes, today)
+    start, end, rows, again = summary(found, codes, today)
     path = SRC / "water-tests-br.json"
     previous = json.loads(path.read_text("utf-8")) if path.exists() else None
     check(rows, end.isoformat(), previous)
-    result = {"since": last - 1, "from": start.isoformat(), "to": end.isoformat(), "rows": rows}
+    result = {
+        "since": last - 1,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "again": again,
+        "rows": rows,
+    }
     path.write_text(json.dumps(result, separators=(",", ":")) + "\n", "utf-8", newline="\n")
     print(start, end, len(rows), "cities,", len(cities) - len(rows), "without a test,",
-          *(sum(row[i] for row in rows.values()) for i in range(1, 8)))
+          *(sum(row[i] for row in rows.values()) for i in range(1, 8)), again)
 
 
 if __name__ == "__main__":

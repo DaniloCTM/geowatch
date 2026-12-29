@@ -2921,6 +2921,40 @@
       (n === 1 ? t(" amostra, ", " sample, ") : t(" amostras, ", " samples, ")) +
       (bad ? num(bad) : t("nenhuma", "none")) +
       t(" com a bactéria", " with the bacterium");
+    // What came of the failed samples that have an address.
+    const repeats = (failed, again, clean, all) => {
+      const placed = failed < all ? t(" e com endereço", " and an address") : "",
+        one = failed === 1;
+      return (
+        (one
+          ? t(`A amostra com a bactéria${placed} `, `The sample with the bacterium${placed} `)
+          : t(
+              `Das ${num(failed)} amostras com a bactéria${placed}, `,
+              `Of the ${num(failed)} samples with the bacterium${placed}, `,
+            )) +
+        (!again
+          ? one
+            ? t("não tem outro teste", "has no later test")
+            : t("nenhuma tem outro teste", "none has a later test")
+          : (one ? "" : num(again) + " ") +
+            (again === 1 ? t("tem outro teste", "has a later test") : t("têm outro teste", "have a later test"))) +
+        t(" depois no mesmo lugar", " at the same place") +
+        (!again
+          ? "."
+          : !clean
+            ? t(", ainda com ela.", ", still with it.")
+            : clean === again
+              ? t(", já sem ela.", ", without it.")
+              : t(
+                  `. Em ${num(clean)}, a bactéria não apareceu de novo.`,
+                  `. In ${num(clean)} of them the bacterium did not appear again.`,
+                ))
+      );
+    };
+    // True for the country in this copy. A new copy may change it, and then the sentence goes away.
+    const routine = () =>
+      Object.values(waterBook.again || {}).length > 0 &&
+      Object.values(waterBook.again).every(([failed, clean]) => Math.abs(failed - clean) < 5);
     const answer = () => {
       const row = waterBook.rows[a.id];
       if (!row)
@@ -2943,10 +2977,13 @@
       if (!piped && !other) lines.push(t("nenhum teste registrado", "no test on record"));
       if (located)
         lines.push(
-          t(
-            `Com a bactéria e com endereço: ${num(located)}. Testadas lá de novo em outro dia: ${num(again)}. Sem a bactéria dessa vez: ${num(clean)}`,
-            `With the bacterium and an address: ${num(located)}. Tested there again on a later day: ${num(again)}. Without the bacterium that time: ${num(clean)}`,
-          ),
+          repeats(located, again, clean, pipedBad + otherBad) +
+            (again && routine()
+              ? t(
+                  " Voltar ao lugar costuma ser rotina: no Brasil, é quase tão comum depois de uma amostra limpa.",
+                  " Going back is usually routine: across Brazil it is about as common after a clean sample.",
+                )
+              : ""),
         );
       return lines.join("<br>");
     };

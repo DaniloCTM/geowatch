@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from water_tests import FIELDS, check, samples, summary
+from water_tests import FIELDS, check, repeats, samples, summary
 
 CODES = {"320530": "3205309", "530010": "5300108"}
 
@@ -17,7 +17,7 @@ def run(*rows, today=date(2026, 12, 20)):
 
 class WaterTestChecks(unittest.TestCase):
     def test_the_last_year_is_counted_by_kind_of_supply(self):
-        start, end, rows = run(
+        start, end, rows, _ = run(
             row("2025/12/01"),
             row("2025/12/17", "PRESENTE"),
             row("2026/12/15"),
@@ -61,6 +61,16 @@ class WaterTestChecks(unittest.TestCase):
                    row("2026/06/01", "PRESENTE", supply="S1"))[2]
         # 1 May: next test on 1 June, with the bacterium in one of two samples. 1 June: clean on 1 July.
         self.assertEqual(rows["3205309"][5:], [2, 2, 1])
+
+    def test_later_tests_are_compared_inside_each_city(self):
+        rows = [("busy", True, True, True)] * 3 + [("busy", True, False, True)] * 90
+        rows += [("quiet", True, True, False)] * 1 + [("quiet", True, False, False)] * 10
+        # Overall 75% against 90%. In each city the two are the same.
+        self.assertEqual(repeats(rows), {"piped": [75.0, 75.0]})
+        rows += [("well", False, True, True), ("well", False, False, True), ("well", False, False, False)]
+        self.assertEqual(repeats(rows)["other"], [100.0, 50.0])
+        # A city without one of the two kinds of sample cannot be compared.
+        self.assertEqual(repeats([("a", True, True, True)]), {})
 
     def test_a_date_after_today_is_left_out(self):
         self.assertEqual(run(row("2026/12/10"), row("2027/12/10"))[1], date(2026, 12, 10))
