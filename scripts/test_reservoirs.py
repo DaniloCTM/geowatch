@@ -1,6 +1,6 @@
 import re
 import unittest
-from reservoirs import DAYS, recent_files, reservoirs
+from reservoirs import DAYS, recent_files, refuse_loss, reservoirs
 
 
 def ceg(value):
@@ -86,6 +86,19 @@ class ReservoirChecks(unittest.TestCase):
         data = build({"000001", "000002"}, [plant("AAA", "000001"), plant("BBB", "000002")],
                      [reading("2026-11-01"), reading("2026-12-27", site="BBB")])
         self.assertEqual(data["plants"], {"000002": ["BBB"]})
+
+    def test_a_cut_file_does_not_replace_better_readings(self):
+        plants = [plant(name, f"00000{n}") for n, name in enumerate("ABCDEFGHIJ", 1)]
+        keys = {f"00000{n}" for n in range(1, 10)} | {"0000010"}
+        def days(day, names):
+            return build(keys, plants, [reading(day, site=name) for name in names])
+        good = days("2026-12-27", "ABCDEFGHIJ")
+        for day, names in (("2025-12-31", "ABCDEFGHIJ"), ("2026-12-28", "A")):
+            with self.subTest(day), self.assertRaises(ValueError):
+                refuse_loss(days(day, names), good)
+        for old in (None, good):
+            newer = days("2026-12-28", "ABCDEFGHI")
+            self.assertIs(refuse_loss(newer, old), newer)
 
     def test_files_are_chosen_by_year_not_by_position(self):
         base = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/x/DADOS_"

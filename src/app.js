@@ -833,8 +833,8 @@
         heading +
         "</b><p>" +
         t(
-          "O ONS não publica leituras de reservatório ligadas a esta usina.",
-          "ONS publishes no reservoir readings linked to this plant.",
+          "O ONS não tem leituras recentes de reservatório ligadas a esta usina.",
+          "ONS has no recent reservoir readings linked to this plant.",
         ) +
         "</p></div>"
       ) : "";
@@ -882,7 +882,7 @@
               esc(others.join(", ")) +
               ".</p>"
             : "") +
-          reading(t("Nível da água", "Water level"), level, " m") +
+          reading(t("Altitude da água", "Water elevation"), level, " m") +
           (stores ? reading(t("Volume útil", "Usable storage"), storage, "%") : "") +
           reading(t("Vazão que entra", "Inflow"), inflow, " m³/s") +
           reading(t("Vazão que sai", "Outflow"), outflow, " m³/s") +

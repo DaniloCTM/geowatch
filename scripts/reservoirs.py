@@ -66,3 +66,16 @@ def reservoirs(plants, registry, daily, ceg, number):
         for key in served[site]:
             plant_sites[key].append(site)
     return dict(days=days, sites=sites, plants=dict(sorted(plant_sites.items())))
+
+
+def refuse_loss(new, old):
+    """Return the new readings, unless they lost ground against the last good ones.
+
+    A file cut on the way, or one with only a header, still parses. It would
+    bring back an older year or leave a few reservoirs, without any error.
+    """
+    if old and new["days"][-1] < old["days"][-1]:
+        raise ValueError("Older reservoir readings than the last good ones")
+    if old and len(new["sites"]) < 0.9 * len(old["sites"]):
+        raise ValueError("Unexpected loss of reservoirs")
+    return new

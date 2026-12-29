@@ -5963,7 +5963,7 @@ test("reservoir readings keep their own day and never invent storage", async () 
   assert.ok(dam.includes("Reservoir · LAKE"));
   // The last day with any reading, not the last day of the file.
   assert.ok(dam.includes("Daily reading · 2026-12-26"));
-  assert.ok(dam.includes("<span>Water level</span><b>11 m</b>"));
+  assert.ok(dam.includes("<span>Water elevation</span><b>11 m</b>"));
   // Storage was not read that day, and the day before does not stand in.
   assert.ok(dam.includes("<span>Usable storage</span><b>—</b>"));
   assert.ok(dam.includes("2026-12-25 50%, 2026-12-26 —, 2026-12-27 —"));
@@ -5976,7 +5976,7 @@ test("reservoir readings keep their own day and never invent storage", async () 
   assert.ok(river.includes("Shared with South."));
   assert.ok(!river.includes("Usable storage</span>"));
   assert.ok(river.includes("usable storage is not shown"));
-  assert.ok(show(row("4", "Silent")).includes("no reservoir readings"));
+  assert.ok(show(row("4", "Silent")).includes("no recent reservoir readings"));
   assert.equal(show(row("5", "Small")), "");
   assert.equal(show(row("1", "Farm", "wind")), "");
   assert.equal(show(row("1", "Dam"), {}, true), "");

@@ -13,7 +13,7 @@ from urllib.parse import urljoin
 
 import openpyxl
 from plant_status import add_status
-from reservoirs import recent_files, reservoirs
+from reservoirs import recent_files, refuse_loss, reservoirs
 from wind import plant_key, attach_turbines, build_turbines
 
 parser = argparse.ArgumentParser()
@@ -157,15 +157,16 @@ def brazil():
     labels["001161"] = "Itaipu 50 Hz + 60 Hz"
     # Reservoir readings must not hold back the plants. The last good ones keep
     # their own dates, and the page says when they are older than the output.
+    before = json.loads(target.read_bytes()).get("reservoirs") if target.exists() else None
     try:
-        water = reservoirs({row[0] for row in rows if row[2] == "hydro"},
-                           ons("reservatorio", "reservatorio.csv"),
-                           reservoir_days(), ceg, number)
+        water = refuse_loss(reservoirs({row[0] for row in rows if row[2] == "hydro"},
+                                       ons("reservatorio", "reservatorio.csv"),
+                                       reservoir_days(), ceg, number), before)
     except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError, csv.Error,
             subprocess.CalledProcessError) as error:
         print("ONS reservoir refresh failed. Retaining last good readings.", type(error).__name__)
         attention.append("ONS reservoirs need attention. Plants were refreshed independently.")
-        water = json.loads(target.read_bytes()).get("reservoirs") if target.exists() else None
+        water = before
     return dict(asof=date, rows=rows, times=times, history=history, labels=labels,
                 demand=demand, events=events, **({"reservoirs": water} if water else {}))
 
