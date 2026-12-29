@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: generation-history
+concurrency:
+  group: generation-history
+  queue: max
 jobs:
   publish:
     runs-on: ubuntu-latest
