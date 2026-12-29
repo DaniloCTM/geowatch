@@ -173,6 +173,10 @@ US wind farms are part of `us.json`. The previous annual survey is stored separa
 
 A failed country import preserves its previous file and allows the other country to publish. The builder rejects older registry and generation dates and implausibly short indexes. If ANEEL times out, the most recent published Brazilian registry remains usable with newer ONS readings. Check the registry, generation, demand and interruption dates separately. Follow failed workflow runs and check that upstream columns and date formats still match. No browser needs to remain open. See [source notes](SOURCES.md) for units and coverage.
 
+## Weekly dengue copies
+
+A [second workflow](../.github/workflows/dengue.yml) runs at 13:17 UTC daily. It keeps the weekly dengue counts of six capitals as first published and scores forecasts made from them. It writes only to `dengue/` on the observations branch and waits for the generation import. See [Dengue](DENGUE.md).
+
 ## Email alerts
 
 The [production configuration](../scripts/production.mjs) enables Cloudflare Email Sending for `alerts@geowatch.cc` on the canonical deployment. On first installation apply all D1 migrations and set a high-entropy `ALERT_SECRET` with Wrangler secret put before accepting signup. Keep it in the secret store. Replacing it without migrating encrypted mailboxes will break delivery and existing credentials. Forks must set their own host, sending domain, links and limits. The static preview and local fixtures cannot send real mail. To pause delivery set EMAIL_ENABLED to false and redeploy. Pending requests stay in D1.

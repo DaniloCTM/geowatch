@@ -1,0 +1,36 @@
+name: Freeze weekly dengue counts
+on:
+  schedule:
+    - cron: '17 13 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+# The generation import pushes to the same branch, so the two wait for each other.
+concurrency: generation-history
+jobs:
+  freeze:
+    if: github.repository == 'Tokens4Humanity/geowatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: observations
+          path: observations
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Keep a new copy when a new week is published and score old forecasts
+        run: |
+          status=0
+          python scripts/dengue.py --output observations || status=1
+          cd observations
+          git add -- dengue
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Freeze weekly dengue counts and score forecasts"
+            git push origin HEAD:observations
+          fi
+          exit "$status"
