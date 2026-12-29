@@ -103,9 +103,16 @@ function river(html) {
       name,
       q,
       rank:
-        { "#ff0033": 4, "#ff9933": 3, "#ff6600": 2, "#00ff33": 0 }[
-          color.toLowerCase()
-        ] ?? 1,
+        // Basins color the same stage differently. Flood stage is 4, alert stage 3 or 2.
+        {
+          "#cc0099": 4,
+          "#cc0000": 4,
+          "#ff0033": 4,
+          "#ff9933": 3,
+          "#ff9900": 3,
+          "#ff6600": 2,
+          "#00ff33": 0,
+        }[color.toLowerCase()] ?? 1,
     });
   }
   if (data.length < 10) throw Error("SACE");

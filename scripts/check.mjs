@@ -1837,6 +1837,41 @@ test("gauge detail shows the last-hour change, projects from now and stays silen
   assert.match(panel(false), /\+184 cm in 6 h .* in about 3 h from now/);
   assert.doesNotMatch(panel(true), /184|unavailable/);
 });
+test("every SACE status color keeps its official stage in each basin", async () => {
+  const code = await fs.readFile(
+    new URL("../src/feeds.mjs", import.meta.url),
+    "utf8",
+  );
+  const river = vm.runInNewContext(code.split("export {")[0] + ";river");
+  // Colors and stage names read from SACE station reports on 28 December 2026.
+  const stages = [
+    ["cai", "#00FF33", 0], // Normal
+    ["guaiba", "#ffff33", 1], // Cota de Atenção
+    ["uruguai", "#ffff00", 1], // Cota de atenção
+    ["cai", "#ff6600", 2], // Cota de alerta
+    ["velhas", "#ff9900", 2], // Cota de alerta
+    ["paraguai", "#ff9933", 2], // Cota de Alerta
+    ["guaiba", "#ff0033", 4], // Cota de Inundação
+    ["uruguai", "#cc0000", 4], // Cota de inundação
+    ["velhas", "#CC0000", 4], // Cota de inundação
+    ["amazonas", "#cc0099", 4], // Cota de Inundação Severa
+  ];
+  const rows = river(
+    stages
+      .map(
+        ([basin, color], i) => `<iframe src="relatorio.php?apenas_grafico=sim&bacia=${basin}&pm=${i}&s=${i}&sr="></iframe>
+        L.circleMarker([-29.76833, -55.78750], { fillColor: "${color}" })
+          .bindTooltip("7675000 - Alegrete", {permanent: false}); bounds.push([-29.76833, -55.78750]);`,
+      )
+      .join("\n"),
+  );
+  assert.equal(rows.length, stages.length);
+  // The app reads rank 2 or 3 as alert stage and 4 as flood stage. Emails need 4.
+  const stage = (rank) => (rank >= 4 ? 4 : rank >= 2 ? 2 : rank);
+  rows.forEach((row, i) =>
+    assert.equal(stage(row.rank), stages[i][2], stages[i].join(" ")),
+  );
+});
 test("seven equally weighted days exclude current level and reject incomplete days", async () => {
   const code = await fs.readFile(
     new URL("../src/feeds.mjs", import.meta.url),
