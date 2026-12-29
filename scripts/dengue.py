@@ -137,7 +137,7 @@ def score(copies):
                          "first_count": first["cases"], "first_estimate": first["estimate"], "first_frozen": first["frozen"],
                          "latest_count": last["cases"], "latest_estimate": last["estimate"], "latest_frozen": last["frozen"],
                          "copies_with_the_week": len(seen), "settled": settled, "compared_with": truth,
-                         # Distance on the logarithm of the count plus one: 0.69 is a miss by a factor of two.
+                         # The miss is measured on a log scale, where 0.69 means the forecast was off by a factor of two.
                          "miss_same_as_now": miss(forecast["same_as_now"]),
                          "miss_cases_and_season": miss(forecast["cases_and_season"])})
     return rows
