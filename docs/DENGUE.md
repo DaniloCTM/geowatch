@@ -55,7 +55,7 @@ Before starting the copies, we tested forecasts on 2018 to 2026 with the counts 
 | Cases and season, with temperature, humidity and rain | 0.352 | 0.748 |
 
 - **The frozen model beat "same as this week"** in 38 of 52 city-years.
-- **Weather helps a little when the model does not know the time of year.** The miss went from 0.386 to 0.380, and the model with weather was better in 34 of 52 city-years. The gain is in the weeks when cases rose.
+- **Weather helps a little when the model does not know the time of year.** The miss went from 0.386 to 0.380, and the model with weather was better in 34 of 52 city-years. The gain is mostly in the weeks when cases rose or fell fast.
 - **The time of year alone helps more, and weather adds nothing on top of it that we could measure.** With the season in, the model with temperature and humidity was better in 24 of 52 city-years, which is what chance gives. The same held eight and twelve weeks ahead, and with boosted trees in place of the straight-line model.
 - **The rises are mostly missed.** Cases at least doubled in four weeks, to 50 or more, 241 times. The frozen model said so 54 times and was right 9 times. Boosted trees with more of the past were right 43 times in 108, of 236 rises. "Same week one year before" was right 70 times and wrong 492 times.
 
