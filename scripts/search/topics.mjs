@@ -78,6 +78,12 @@ export const countries = {
         "Veja no mapa as barragens de mineração do Brasil que a Agência Nacional de Mineração lista em nível de alerta ou de emergência.",
         "O mapa usa uma cópia datada e o nível pode ter mudado. Uma barragem fora da lista não é necessariamente segura. Em emergência, siga as sirenes e a Defesa Civil (199).",
       ],
+      loss: [
+        "water-loss",
+        "Perda de água na Grande Vitória",
+        "Compare a perda de água nas sete cidades da Grande Vitória em 2025, com duas porcentagens lado a lado: sobre a água que entra e sobre a água que fica na cidade.",
+        "Uma cidade que repassa água à vizinha pode parecer eficiente no índice oficial. Os volumes são anuais e informados pela Cesan ao governo federal. Serra fica fora do ranking porque ali a Cesan informa mais água produzida do que tratada, e a diferença pode estar contada como perda.",
+      ],
       waves: [
         "coastal-waves",
         "Ondas no litoral brasileiro",

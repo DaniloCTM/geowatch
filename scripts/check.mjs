@@ -7766,6 +7766,233 @@ test("mining dams load on request, in Brazil only, and never feed alerts", async
     "application/javascript; charset=UTF-8",
   );
 });
+const waterLossModule = async (extra = {}) => {
+  const env = { window: {}, ...extra };
+  vm.runInNewContext(await fs.readFile("src/water-loss.js", "utf8"), env);
+  return env.window.geowatchWaterLoss;
+};
+test("the bundled water loss gives both percentages and keeps the doubtful city out of the order", async () => {
+  const { color, describe, label, parse, table } = await waterLossModule(),
+    body = await (await request("water-loss-br.json")).json(),
+    { year, regions } = parse(body),
+    [{ place, rows }] = regions,
+    data = { year, rows },
+    en = (_, e) => e,
+    byName = Object.fromEntries(data.rows.map((row) => [row.name, row]));
+  assert.deepEqual(
+    Array.from(data.rows, (row) => row.name),
+    ["Cariacica", "Viana", "Fundão", "Guarapari", "Vitória", "Vila Velha", "Serra"],
+  );
+  assert.deepEqual([byName.Cariacica.published, byName.Cariacica.stays], [28.4, 62.1]);
+  assert.equal(byName["Vitória"].passes, 0);
+  assert.equal(byName["Vitória"].published, byName["Vitória"].stays);
+  assert.equal(label(data, en), "7 cities · data for 2025");
+  assert.equal(label({ rows: [] }, en), "loading…");
+  assert.equal(label({ rows: [], failed: true }, en), "unavailable");
+  assert.match(describe(byName.Cariacica, en).join(), /104 million m³ enter each year and 57 go on/);
+  assert.match(describe(byName["Vitória"], (p) => p).join(), /nada segue para outra cidade/);
+  assert.match(describe(byName.Serra, en).at(-1), /^Not ranked: Cesan reports 15 million m³ more water produced than treated here/);
+  assert(!data.rows.slice(0, 6).some((row) => row.untreated || color(row) === color(byName.Serra)));
+  const html = table(data.rows, { t: en, esc: (s) => String(s).replaceAll("<", "&lt;") }, true);
+  assert.match(html, /28\.4%<\/td><td>62\.1%<\/td><td>876</);
+  assert.match(html, /Serra\*.*Not ranked: figure in doubt/);
+  assert.equal(en(...place), "in Greater Vitória");
+  const [first] = body.regions[0].rows;
+  assert.throws(() => parse({}));
+  for (const wrong of [[], [{ place, rows: [] }], [{ rows: [first] }]])
+    assert.throws(() => parse({ ...body, regions: wrong }), /No cities/);
+  for (const wrong of [
+    { passes: first.enters },
+    { published: 40 },
+    { stays: first.published },
+    { liters: null },
+    { rings: [] },
+    { at: [null, 1] },
+    { utility: "" },
+  ])
+    assert.throws(() => parse({ ...body, regions: [{ place, rows: [{ ...first, ...wrong }] }] }), /Unreadable/);
+});
+test("a second region keeps its own order, utilities and title, and the panel follows the map", async () => {
+  const { caution, nearest, parse } = await waterLossModule(),
+    body = await (await request("water-loss-br.json")).json(),
+    [here] = body.regions,
+    move = (row, i) => ({
+      ...row,
+      utility: i ? "Other" : "Local",
+      at: [row.at[0] - 3, row.at[1] - 6],
+      rings: row.rings.map((ring) => ring.map(([y, x]) => [y - 3, x - 6])),
+    }),
+    { regions } = parse({ ...body, regions: [here, { place: ["ali", "there"], rows: here.rows.map(move).reverse() }] }),
+    en = (_, e) => e;
+  assert.equal(regions.length, 2);
+  assert.deepEqual(
+    Array.from(regions[1].rows, (row) => row.name),
+    Array.from(regions[0].rows, (row) => row.name),
+  );
+  assert.equal(nearest(regions, { lat: -20.3, lng: -40.4 }), regions[0]);
+  assert.equal(nearest(regions, { lat: -23, lng: -46 }), regions[1]);
+  assert.match(caution(regions[0].rows, en), /by Cesan, not a live/);
+  assert.match(caution(regions[1].rows, en), /by Local, Other, not a live/);
+});
+test("the cities together lose the same share wherever a shared pipe is counted", async () => {
+  const { parse, together } = await waterLossModule(),
+    [{ rows }] = parse(await (await request("water-loss-br.json")).json()).regions,
+    en = (_, e) => e,
+    city = (name, enters, passes, lost, untreated = 0) => ({ name, enters, passes, lost, untreated });
+  assert.match(
+    together(rows, en),
+    /^Together, the 7 cities lose 43\.0% of the water that stays in them: 100 of 233 million m³ a year\..* The doubt about Serra leaves the total between 39% and 45%\.$/,
+  );
+  assert.match(together(rows, (p) => p), /perdem 43,0% .* entre 39% e 45%\.$/);
+  // Ten units lost on the way, counted in the first city and then in the second.
+  const first = [city("A", 100, 40, 30), city("B", 40, 0, 10)],
+    second = [city("A", 100, 50, 20), city("B", 50, 0, 20)];
+  assert.equal(together(first, en), together(second, en));
+  assert.match(together(first, en), /lose 40\.0% .* is counted in\.$/);
+});
+test("a click on the water loss map finds the city under it", async () => {
+  const { inside } = await waterLossModule(),
+    [{ rows }] = (await (await request("water-loss-br.json")).json()).regions,
+    at = (lat, lng) => rows.filter((row) => inside(row, { lat, lng })).map((row) => row.name);
+  assert.deepEqual(at(-20.2632, -40.4165), ["Cariacica"]);
+  assert.deepEqual(at(-20.6772, -40.5093), ["Guarapari"]);
+  assert.deepEqual(at(-20.3, -40.1), []);
+  for (const row of rows) assert(inside(row, { lat: row.at[0], lng: row.at[1] }), row.name);
+});
+test("the water loss panel retries, selects a city, escapes names and stops when removed", async () => {
+  const element = () => ({
+      children: Array.from({ length: 7 }, () => ({ textContent: "" })),
+      link: { textContent: "" },
+      classList: { toggle() {} },
+      isConnected: true,
+      querySelector() {
+        return this.link;
+      },
+      remove() {
+        this.isConnected = false;
+      },
+    }),
+    node = element(),
+    list = {},
+    calls = [],
+    timers = [],
+    dialogs = [],
+    styles = [],
+    labels = [],
+    events = {},
+    group = { addTo: () => group, clearLayers() {}, remove() {} },
+    square = [[0, 0], [0, 10], [10, 10], [10, 0]],
+    row = { id: 1, name: "<img src=x>", utility: "U", enters: 100, passes: 50, lost: 25, published: 25, stays: 50, liters: 9, untreated: 0, at: [5, 5], rings: [square] };
+  let fail = true,
+    zoom = 10,
+    fits = 0,
+    drawings = 0,
+    center = { lat: 0, lng: 0 };
+  const start = await waterLossModule({
+      AbortController,
+      AbortSignal,
+      setTimeout: (run, delay) => timers.push([run, delay]),
+      clearTimeout() {},
+      document: {
+        createElement: () => node,
+        querySelector: (query) => (query === "#waterLossList" ? list : { before() {} }),
+      },
+      fetch: async (url, options) => {
+        calls.push([url, options.signal]);
+        return { ok: !fail, status: 500, json: async () => ({
+          year: 2025,
+          regions: [
+            { place: ["aqui", "here"], rows: [row] },
+            { place: ["longe", "far away"], rows: [{ ...row, id: 2, at: [55, 55], rings: [square.map(([y, x]) => [y + 50, x + 50])] }] },
+          ],
+        }) };
+      },
+      L: {
+        layerGroup: () => group,
+        latLngBounds: (points) => points,
+        canvas: () => ({ remove: () => drawings++ }),
+        divIcon: (options) => options,
+        polygon: () => {
+          const shape = { addTo: () => shape, setStyle: (style) => styles.push(style), bringToFront() {} };
+          return shape;
+        },
+        marker: (_, { icon }) => {
+          labels.push(icon.html);
+          const mark = { addTo: () => mark, setIcon: ({ html }) => labels.push(html) };
+          return mark;
+        },
+      },
+    }),
+    overlay = start(
+      {
+        getPane: () => ({ style: {} }),
+        getZoom: () => zoom,
+        getCenter: () => center,
+        getBounds: () => ({ intersects: () => false }),
+        getSize: () => ({ x: 375 }),
+        fitBounds: () => fits++,
+        on: (name, run) => (events[name] = run),
+        off: (name) => delete events[name],
+      },
+      {
+        t: (_, e) => e,
+        esc: (s) => String(s).replaceAll("<", "&lt;"),
+        dialog: (...parts) => dialogs.push(parts),
+        close() {},
+      },
+    ),
+    settle = () => new Promise((done) => setImmediate(done));
+  await settle();
+  assert.equal(node.children[1].textContent, "unavailable");
+  assert.equal(timers[0][1], 60000);
+  fail = false;
+  await timers[0][0]();
+  assert.equal(calls[1][0], "/water-loss-br.json");
+  assert.match(node.children[1].textContent, /data for 2025$/);
+  assert.equal(fits, 0, "a late answer does not move the map");
+  assert.equal(labels.at(-1), "<b>25% | 50%</b>");
+  zoom = 11;
+  events.zoomend();
+  assert.equal(labels.at(-1), "<b><em>&lt;img src=x></em>25% | 50%</b>");
+  events.click({ latlng: { lat: 40, lng: 40 } });
+  assert.equal(node.children[3].textContent, "");
+  events.click({ latlng: { lat: 5, lng: 5 } });
+  assert.match(node.children[3].textContent, /^<img src=x>\nLoss of the water that enters: 25\.0%/);
+  assert.deepEqual(
+    styles.slice(-2).map(({ weight }) => weight),
+    [4, 1.5],
+  );
+  events.moveend();
+  assert.match(node.children[3].textContent, /^<img src=x>/, "a small move keeps the chosen city");
+  node.children[4].onclick();
+  center = { lat: 60, lng: 60 };
+  events.moveend();
+  assert.equal(node.children[0].textContent, "Water loss far away");
+  assert.equal(node.children[3].textContent, "", "the city chosen in the other region is let go");
+  assert.equal(styles.at(-1).weight, 1.5);
+  events.click({ latlng: { lat: 5, lng: 5 } });
+  assert.equal(node.children[0].textContent, "Water loss here");
+  assert(!dialogs[0][1].includes("<img") && dialogs[0][1].includes("&lt;img"));
+  overlay.remove();
+  assert.deepEqual(Object.keys(events), []);
+  assert.equal(drawings, 1);
+  assert.equal(calls[1][1].aborted, true);
+  assert.equal(node.isConnected, false);
+});
+test("water loss loads on request, in Brazil only, and never feeds alerts", async () => {
+  const app = await fs.readFile("src/app.js", "utf8"),
+    html = await fs.readFile("src/index.html", "utf8");
+  assert(!html.includes("water-loss.js"));
+  assert.match(app, /if \(!us\)\s+\$\("#modes"\)\.insertAdjacentHTML\(\s+"beforeend",\s+'<button data-mode="loss"/);
+  assert.match(app, /lossOn = false;\s+async function toggleLoss/);
+  assert.match(app, /loss:\s*toggleLoss\b/);
+  for (const file of ["src/feeds.mjs", "cloudflare/notify.mjs", "cloudflare/poll.mjs"])
+    assert(!(await fs.readFile(file, "utf8")).includes("water-loss"));
+  assert.equal(
+    (await request("water-loss.js")).headers.get("content-type"),
+    "application/javascript; charset=UTF-8",
+  );
+});
 const wavesModule = async (extra = {}) => {
   const env = { window: {}, URLSearchParams, Date, ...extra };
   vm.runInNewContext(await fs.readFile("src/waves.js", "utf8"), env);

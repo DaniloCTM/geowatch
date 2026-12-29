@@ -551,7 +551,8 @@ footer .line button {
 #risk,
 #inmet,
 #smoke,
-#dams {
+#dams,
+#waterloss {
   padding: 8px 11px;
   border-radius: 12px;
   background: #0b1c2be0;
@@ -563,7 +564,8 @@ footer .line button {
 #risk strong,
 #inmet strong,
 #smoke strong,
-#dams strong {
+#dams strong,
+#waterloss strong {
   display: block;
   font-size: 13px;
   font-weight: 600;
@@ -573,6 +575,7 @@ footer .line button {
 #inmet [role],
 #smoke [role],
 #dams [role],
+#waterloss [role],
 #risk [role] {
   color: #ffc861;
 }
@@ -597,17 +600,20 @@ footer .line button {
 #risk :is(small, a),
 #inmet :is(small, a, button),
 #smoke :is(small, a, button),
-#dams :is(small, a, button) {
+#dams :is(small, a, button),
+#waterloss :is(small, a, button) {
   color: inherit;
   font: inherit;
 }
 #inmet small,
-#dams small {
+#dams small,
+#waterloss small {
   display: block;
   white-space: pre-line;
 }
 #inmet small:empty,
-#dams small:empty {
+#dams small:empty,
+#waterloss small:empty {
   display: none;
 }
 #inmet i {
@@ -622,7 +628,8 @@ footer .line button {
   margin-right: 6px;
 }
 #inmet button,
-#dams button {
+#dams button,
+#waterloss > button {
   display: block;
   margin: 5px 0;
   padding: 5px 9px;
@@ -631,7 +638,8 @@ footer .line button {
   font-weight: 600;
 }
 #inmet button[hidden],
-#dams button[hidden] {
+#dams button[hidden],
+#waterloss > button[hidden] {
   display: none;
 }
 #smoke small {
@@ -757,6 +765,87 @@ footer .line button {
 #damList small {
   display: block;
 }
+#waterloss table,
+#waterLossList table {
+  width: 100%;
+  margin: 4px 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#waterloss :is(th, td),
+#waterLossList :is(th, td) {
+  padding: 1px 0;
+  font-weight: 500;
+  text-align: right;
+  vertical-align: bottom;
+}
+#waterloss :is(th, td):first-child,
+#waterLossList :is(th, td):first-child {
+  text-align: left;
+}
+#waterloss [aria-live] {
+  margin: 6px 0;
+}
+#waterloss [aria-live]::first-line {
+  font-weight: 700;
+}
+#waterloss tr > * + * {
+  padding-left: 8px;
+}
+#waterloss td:last-child {
+  font-weight: 700;
+}
+#waterloss th button,
+#waterLossList th button {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+#waterloss th i,
+#waterLossList th i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px #ffffffb3;
+}
+#waterloss .apart > *,
+#waterLossList .apart > * {
+  border-top: 1px dashed currentColor;
+}
+#waterLossList :is(th, td) {
+  height: 44px;
+  padding: 4px 0 4px 8px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+#waterLossList th:first-child {
+  padding-left: 0;
+}
+#waterLossList th button {
+  min-height: 44px;
+  font-weight: 600;
+}
+.water-share b {
+  position: absolute;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #0b1c2be0;
+  color: white;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 15px;
+  text-align: center;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+.water-share em {
+  display: block;
+  font-style: normal;
+  font-weight: 500;
+}
 #map .leaflet-weather-pane {
   z-index: 250;
   pointer-events: none;
@@ -775,6 +864,11 @@ body:not(.us) #map.plain .leaflet-weather-pane {
     width: min(204px, calc(100% - 156px));
   }
   #dams.chosen [role] + small {
+    display: none;
+  }
+  #waterloss table,
+  #waterloss.chosen > div,
+  #waterloss > button + small {
     display: none;
   }
   #stage:has(#modes:not([hidden])) #legends {
