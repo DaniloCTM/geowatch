@@ -149,6 +149,46 @@ test("five failed guesses, expiry, resend rotation and pending cleanup", async (
   assert.equal(f.db.prepare("SELECT count(*) n FROM signup_codes").get().n, 1);
   assert.equal(f.db.prepare("SELECT proof FROM signup_codes").get().proof, "");
 });
+test("a stale or failed gauge does not hide a fresh one at flood stage nearby", async () => {
+  const now = Date.now(),
+    hour = 3600000;
+  const near = { ...data, name: "Near", q: "near", rank: 4 };
+  const far = { ...near, name: "Far", q: "far", lat: data.lat + 0.02 };
+  const run = async (rows, times) => {
+    const asked = [];
+    const events = await matchEvents(
+      "river",
+      { rows, at: now },
+      { ...data, topics: ["river"] },
+      now,
+      async (q) => {
+        asked.push(q);
+        return times[q] && { t: now - times[q] * hour };
+      },
+    );
+    return [events.map((e) => e.key + " " + e.detail.split(" · ")[0]), asked];
+  };
+  for (const old of [3, 200, undefined])
+    assert.deepEqual(await run([far, near], { near: old, far: 1 }), [
+      ["stage-4 Far"],
+      ["near", "far"],
+    ]);
+  // The nearest fresh gauge still wins, without extra station requests.
+  assert.deepEqual(await run([far, near], { near: 1, far: 1 }), [
+    ["stage-4 Near"],
+    ["near"],
+  ]);
+  // Severity comes before distance.
+  assert.deepEqual(await run([near, { ...far, rank: 5 }], { near: 1, far: 1 }), [
+    ["stage-5 Far"],
+    ["far"],
+  ]);
+  assert.deepEqual((await run([far, near], { near: 4, far: 4 }))[0], []);
+  assert.deepEqual(
+    await run([near, { ...far, rank: 3 }], { near: 4, far: 1 }),
+    [[], ["near"]],
+  );
+});
 test("incident coverage, flood stage, stale readings, opt-in and country isolation", async () => {
   const now = Date.now();
   const s = {
