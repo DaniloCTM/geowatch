@@ -7789,7 +7789,7 @@ test("the bundled water loss gives both percentages and keeps the doubtful city 
   assert.equal(label({ rows: [], failed: true }, en), "unavailable");
   assert.match(describe(byName.Cariacica, en).join(), /104 million m³ enter each year and 57 go on/);
   assert.match(describe(byName["Vitória"], (p) => p).join(), /nada segue para outra cidade/);
-  assert.match(describe(byName.Serra, en).at(-1), /^Not ranked: .*15 million m³ of untreated water, which may be counted/);
+  assert.match(describe(byName.Serra, en).at(-1), /^Not ranked: Cesan reports 15 million m³ more water produced than treated here/);
   assert(!data.rows.slice(0, 6).some((row) => row.untreated || color(row) === color(byName.Serra)));
   const html = table(data.rows, { t: en, esc: (s) => String(s).replaceAll("<", "&lt;") }, true);
   assert.match(html, /28\.4%<\/td><td>62\.1%<\/td><td>876</);
@@ -7842,7 +7842,8 @@ test("the water loss panel retries, selects a city, escapes names and stops when
     row = { id: 1, name: "<img src=x>", enters: 100, passes: 50, lost: 25, published: 25, stays: 50, liters: 9, untreated: 0, at: [5, 5], rings: [square] };
   let fail = true,
     zoom = 10,
-    fits = 0;
+    fits = 0,
+    drawings = 0;
   const start = await waterLossModule({
       AbortController,
       AbortSignal,
@@ -7859,6 +7860,7 @@ test("the water loss panel retries, selects a city, escapes names and stops when
       L: {
         layerGroup: () => group,
         latLngBounds: (points) => points,
+        canvas: () => ({ remove: () => drawings++ }),
         divIcon: (options) => options,
         polygon: () => {
           const shape = { addTo: () => shape, setStyle: (style) => styles.push(style), bringToFront() {} };
@@ -7875,7 +7877,7 @@ test("the water loss panel retries, selects a city, escapes names and stops when
       {
         getPane: () => ({ style: {} }),
         getZoom: () => zoom,
-        getBounds: () => ({ intersects: () => true }),
+        getBounds: () => ({ intersects: () => false }),
         fitBounds: () => fits++,
         on: (name, run) => (events[name] = run),
         off: (name) => delete events[name],
@@ -7895,8 +7897,8 @@ test("the water loss panel retries, selects a city, escapes names and stops when
   await timers[0][0]();
   assert.equal(calls[1][0], "/water-loss-br.json");
   assert.match(node.children[1].textContent, /data for 2025$/);
-  assert.equal(fits, 0, "a map already near the region stays where it is");
-  assert.equal(labels.at(-1), "<b>50%</b>");
+  assert.equal(fits, 0, "a late answer does not move the map");
+  assert.equal(labels.at(-1), "<b>25% | 50%</b>");
   zoom = 11;
   events.zoomend();
   assert.equal(labels.at(-1), "<b><em>&lt;img src=x></em>25% | 50%</b>");
@@ -7909,6 +7911,7 @@ test("the water loss panel retries, selects a city, escapes names and stops when
   assert(!dialogs[0][1].includes("<img") && dialogs[0][1].includes("&lt;img"));
   overlay.remove();
   assert.deepEqual(Object.keys(events), []);
+  assert.equal(drawings, 1);
   assert.equal(calls[1][1].aborted, true);
   assert.equal(node.isConnected, false);
 });

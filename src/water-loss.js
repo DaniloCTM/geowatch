@@ -56,7 +56,7 @@
     (value / 1000).toLocaleString(t("pt-BR", "en-US"), {
       maximumSignificantDigits: value >= 100000 ? 3 : 2,
     });
-  const describe = (row, t) =>
+  const describe = (row, t, utility = "Cesan") =>
     [
       t("Perda sobre a água que entra: ", "Loss of the water that enters: ") +
         percent(row.published, t),
@@ -77,8 +77,8 @@
       ),
       row.untreated &&
         t(
-          `Fora do ranking: a cidade informa ${million(row.untreated, t)} milhões de m³ de água sem tratamento, que podem estar contados como perda.`,
-          `Not ranked: the city reports ${million(row.untreated, t)} million m³ of untreated water, which may be counted as lost.`,
+          `Fora do ranking: a ${utility} informa aqui ${million(row.untreated, t)} milhões de m³ a mais de água produzida do que tratada. Essa diferença pode estar contada como perda.`,
+          `Not ranked: ${utility} reports ${million(row.untreated, t)} million m³ more water produced than treated here. That difference may be counted as lost.`,
         ),
     ].filter(Boolean);
   const caution = (utility, t) =>
@@ -107,7 +107,9 @@
     rows
       .map(
         (row) =>
-          '<tr data-city="' +
+          "<tr" +
+          (row.untreated ? ' class="apart"' : "") +
+          ' data-city="' +
           esc(row.id) +
           '"><th scope=row><button type="button"><i style="background:' +
           color(row) +
@@ -124,14 +126,19 @@
       )
       .join("") +
     "</tbody></table>" +
-    (rows.some((row) => row.untreated)
-      ? "<small>* " +
-        t("Fora do ranking: dado em dúvida", "Not ranked: figure in doubt") +
-        "</small>"
-      : "");
+    "<small>" +
+    [
+      !full && t("No mapa: do que entra | do que fica", "On the map: of what enters | of what stays"),
+      rows.some((row) => row.untreated) &&
+        t("* Fora do ranking: dado em dúvida", "* Not ranked: figure in doubt"),
+    ]
+      .filter(Boolean)
+      .join("\n") +
+    "</small>";
   window.geowatchWaterLoss = (map, { t, esc, dialog, close }) => {
     const stop = new AbortController(),
       pane = map.getPane("waterloss") || map.createPane("waterloss"),
+      canvas = L.canvas({ pane: "waterloss" }),
       group = L.layerGroup().addTo(map),
       node = document.createElement("div"),
       shapes = new Map();
@@ -140,7 +147,8 @@
       picked = null,
       drawn = "",
       timer;
-    pane.style.zIndex = 380;
+    // Below smoke, clouds and weather warnings: a yearly figure never covers them.
+    pane.style.zIndex = 240;
     node.id = "waterloss";
     node.innerHTML =
       '<strong></strong><strong role="status"></strong><div></div><small aria-live="polite"></small><button type="button"></button><small></small><a href="' +
@@ -153,7 +161,7 @@
       weight: row === picked ? 4 : 1.5,
       dashArray: row.untreated && row !== picked ? "5 4" : null,
       fillColor: color(row),
-      fillOpacity: row.untreated ? 0.45 : 0.7,
+      fillOpacity: row.untreated ? 0.4 : 0.6,
     });
     function select(row) {
       picked = row;
@@ -167,7 +175,7 @@
       for (const row of data.rows) {
         const shape = L.polygon(
           row.rings.map((ring) => [ring]),
-          { pane: "waterloss", interactive: false, ...outline(row) },
+          { pane: "waterloss", renderer: canvas, interactive: false, ...outline(row) },
         ).addTo(group);
         const mark = L.marker(row.at, {
           interactive: false,
@@ -177,7 +185,7 @@
         shapes.set(row, { shape, mark });
       }
     }
-    // Both percentages need room. Far away only the second one fits.
+    // The base map already names the cities from afar, and labels need room.
     const near = () => map.getZoom() >= 11;
     const icon = (row) =>
       L.divIcon({
@@ -185,7 +193,9 @@
         iconSize: [0, 0],
         html:
           "<b>" +
-          (near() ? "<em>" + esc(row.name) + "</em>" + percent(row.published, t, 0) + " | " : "") +
+          (near() ? "<em>" + esc(row.name) + "</em>" : "") +
+          percent(row.published, t, 0) +
+          " | " +
           percent(row.stays, t, 0) +
           (row.untreated ? "*" : "") +
           "</b>",
@@ -210,7 +220,7 @@
       put(state, label({ ...data, failed: fails > 0 }, t));
       const html = data.year ? table(data.rows, { t, esc }) : "";
       if (list.html !== html) list.innerHTML = list.html = html;
-      put(facts, picked ? [picked.name, ...describe(picked, t)].join("\n") : "");
+      put(facts, picked ? [picked.name, ...describe(picked, t, data.utility)].join("\n") : "");
       node.classList.toggle("chosen", !!picked);
       more.hidden = !data.year;
       put(more, t("Comparar cidades", "Compare cities"));
@@ -230,9 +240,10 @@
         });
         if (!response.ok) throw Error("HTTP " + response.status);
         data = parse(await response.json());
-        fails = 0;
         draw();
-        show();
+        // After a retry the reader may be looking elsewhere.
+        if (!fails) show();
+        fails = 0;
       } catch {
         if (stop.signal.aborted) return;
         timer = setTimeout(load, wait(++fails));
@@ -254,15 +265,15 @@
         "<p>" +
           esc(
             t(
-              "As duas porcentagens usam a mesma perda. A primeira, que é o índice federal IAG2013, divide pela água toda que entra na cidade, mesmo a que só passa para a vizinha. A segunda divide só pela água que fica.",
-              "Both percentages use the same loss. The first, the federal indicator IAG2013, divides it by all the water that enters the city, even water that only passes through to a neighbor. The second divides it by the water that stays.",
+              "As duas porcentagens usam a mesma perda. A primeira, que é o índice federal IAG2013, divide por toda a água que entra no sistema da cidade, produzida ali ou comprada, mesmo a que segue para a vizinha. A segunda divide só pela água que fica.",
+              "Both percentages use the same loss. The first, the federal indicator IAG2013, divides it by all the water that enters the city's supply, produced there or bought, even the part that goes on to a neighbor. The second divides it by the water that stays.",
             ),
           ) +
           "</p><p>" +
           esc(
             t(
-              `Em ${most.name}, entram ${million(most.enters, t)} milhões de m³ por ano e ${million(most.passes, t)} seguem adiante. Por isso a perda vai de ${percent(most.published, t)} para ${percent(most.stays, t)}.`,
-              `In ${most.name}, ${million(most.enters, t)} million m³ enter each year and ${million(most.passes, t)} go on. That is why its loss moves from ${percent(most.published, t)} to ${percent(most.stays, t)}.`,
+              `Em ${most.name}, entram ${million(most.enters, t)} milhões de m³ por ano e ${million(most.passes, t)} seguem adiante. Por isso a perda vai de ${percent(most.published, t)} para ${percent(most.stays, t)}. O que se perde nos canos que levam água à vizinha não é informado à parte e pode pesar contra a cidade que repassa.`,
+              `In ${most.name}, ${million(most.enters, t)} million m³ enter each year and ${million(most.passes, t)} go on. That is why its loss moves from ${percent(most.published, t)} to ${percent(most.stays, t)}. Losses in the pipes that carry water to a neighbor are not reported separately, and may count against the city that passes it on.`,
             ),
           ) +
           '</p><div id="waterLossList">' +
@@ -270,7 +281,7 @@
           "</div><p>" +
           data.rows
             .filter((row) => row.untreated)
-            .map((row) => esc(row.name + ". " + describe(row, t).at(-1)))
+            .map((row) => esc(row.name + ". " + describe(row, t, data.utility).at(-1)))
             .join("</p><p>") +
           "</p><p>" +
           esc(
@@ -304,6 +315,7 @@
         map.off("zoomend", write);
         map.off("click", pick);
         group.remove();
+        canvas.remove();
         node.remove();
       },
     };

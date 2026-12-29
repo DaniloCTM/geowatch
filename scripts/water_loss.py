@@ -10,8 +10,8 @@ information system, and two ways of reading the same loss:
   a city, including water that only passes through to a neighbor;
 - stays: the same loss over the water that stays in the city.
 
-A city that reports untreated water in its production is marked, and the page
-leaves it out of the order. Without an address the script downloads the file.
+A city where the water produced exceeds the water treated is marked, and the
+page leaves it out of the order. Without a file name the script downloads it.
 City outlines come from IBGE. It needs only the Python standard library.
 """
 
@@ -25,7 +25,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 SRC = Path(__file__).resolve().parent.parent / "src"
-YEAR, PUBLISHED = 2025, "2026-12-18"
+YEAR = 2025
 SOURCE = (
     "https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/"
     "saneamento/sinisa/resultados-sinisa/2026/SINISA_Planilhas_Agua_2025.zip"
@@ -43,9 +43,9 @@ CITIES = {
     "3205200": "Vila Velha",
     "3205309": "Vitória",
 }
-# 1,000 m³ a year: produced, produced after treatment, disinfected only, bought,
-# passed on, own use of the utility, used by customers.
-VOLUMES = ["GTA1001", "GTA1002", "GTA1003", "GTA1009", "GTA1203", "GTA1207", "GTA1211"]
+# 1,000 m³ a year: produced, treated, disinfected only, bought, passed on,
+# authorized but not billed, used by customers. The last one counts connections.
+VOLUMES = ["GTA1001", "GTA1002", "GTA1003", "GTA1009", "GTA1203", "GTA1207", "GTA1211", "GTA0003"]
 # Percent of the water that enters, and liters per connection per day.
 RATIOS = ["IAG2013", "IAG2015"]
 SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -79,10 +79,13 @@ def cells(book):
 
 
 def table(rows, codes, cities):
-    """Read the coded columns of the wanted cities. Stop on anything missing."""
-    place, found = None, {}
+    """Read the publication day and the coded columns of the wanted cities."""
+    place, found, day = None, {}, None
     for row in rows:
         if place is None:
+            for value in row.values():
+                if match := re.match(r"Data de publicação: (\d\d)/(\d\d)/(\d{4})", str(value)):
+                    day = "-".join(reversed(match.groups()))
             heads = {str(value): column for column, value in row.items()}
             if codes[0] in heads:
                 place = {code: heads[code] for code in codes}
@@ -94,21 +97,26 @@ def table(rows, codes, cities):
             found[city] = {code: row.get(column) for code, column in place.items()}
     if missing := set(cities) - set(found):
         raise ValueError(f"cities missing from the file: {sorted(missing)}")
-    return found
+    if not day:
+        raise ValueError("no publication day in the file")
+    return day, found
 
 
 def city(code, name, volumes, ratios):
-    """Compute both percentages and check the first against the published one."""
-    number = lambda key: volumes[key] or 0
-    if not isinstance(volumes["GTA1211"], float) or not isinstance(ratios["IAG2013"], float):
-        raise ValueError(f"{name}: no loss published")
-    enters, passes = number("GTA1001") + number("GTA1009"), number("GTA1203")
-    if not 0 <= passes < enters:
+    """Compute both percentages and check the loss against the published figures."""
+    if blank := [k for k, v in (volumes | ratios).items() if not isinstance(v, float) or v < 0]:
+        raise ValueError(f"{name}: blank or negative figures: {blank}")
+    enters, passes = volumes["GTA1001"] + volumes["GTA1009"], volumes["GTA1203"]
+    if not passes < enters:
         raise ValueError(f"{name}: more water passed on than received")
-    lost = enters - passes - number("GTA1207") - number("GTA1211")
-    if abs(lost / enters * 100 - ratios["IAG2013"]) > 0.02:
+    lost = enters - passes - volumes["GTA1207"] - volumes["GTA1211"]
+    if lost < 0 or abs(lost / enters * 100 - ratios["IAG2013"]) > 0.02:
         raise ValueError(f"{name}: the volumes do not give the published loss")
-    untreated = number("GTA1001") - number("GTA1002") - number("GTA1003")
+    # A ratio cannot tell m³ from 1,000 m³. The liters per connection can.
+    liters = lost * 1e6 / 365 / volumes["GTA0003"] if volumes["GTA0003"] else 0
+    if abs(liters - ratios["IAG2015"]) > 0.01 * ratios["IAG2015"]:
+        raise ValueError(f"{name}: the volumes do not give the published liters per connection")
+    untreated = volumes["GTA1001"] - volumes["GTA1002"] - volumes["GTA1003"]
     return dict(
         id=int(code),
         name=name,
@@ -128,7 +136,7 @@ def outline(mesh):
     shapes = geometry["coordinates"]
     if geometry["type"] == "Polygon":
         shapes = [shapes]
-    # Vitória also holds Trindade, an island 1,100 km offshore.
+    # The capital also holds an island 1,100 km offshore. Keep only the mainland.
     rings = [[(y, x) for x, y in shape[0]] for shape in shapes if shape[0][0][0] < -39]
     largest = max(rings, key=area)
     pairs = list(zip(largest, largest[1:] + largest[:1]))
@@ -161,14 +169,14 @@ def main():
                 raise ValueError(f"expected one workbook for {ending}, found {len(names)}")
             return cells(files.read(names[0]))
 
-        volumes = table(book("Gestão Técnica de Água"), VOLUMES, CITIES)
-        ratios = table(book("Indicadores"), RATIOS, CITIES)
+        published, volumes = table(book("Gestão Técnica de Água"), VOLUMES, CITIES)
+        _, ratios = table(book("Indicadores"), RATIOS, CITIES)
     rows = [
         city(code, name, volumes[code], ratios[code]) | outline(json.loads(read(MESH.format(code))))
         for code, name in CITIES.items()
     ]
     rows.sort(key=lambda row: (row["untreated"] > 0, -row["stays"]))
-    result = dict(year=YEAR, published=PUBLISHED, place="Grande Vitória", utility="Cesan", rows=rows)
+    result = dict(year=YEAR, published=published, place="Grande Vitória", utility="Cesan", rows=rows)
     path = SRC / "water-loss-br.json"
     path.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
     for row in rows:

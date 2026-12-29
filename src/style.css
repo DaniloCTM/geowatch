@@ -789,6 +789,9 @@ footer .line button {
 #waterloss [aria-live]::first-line {
   font-weight: 700;
 }
+#waterloss tr > * + * {
+  padding-left: 8px;
+}
 #waterloss td:last-child {
   font-weight: 700;
 }
@@ -807,6 +810,10 @@ footer .line button {
   border-radius: 3px;
   box-shadow: 0 0 0 1px #ffffffb3;
 }
+#waterloss .apart > *,
+#waterLossList .apart > * {
+  border-top: 1px dashed currentColor;
+}
 #waterLossList :is(th, td) {
   height: 44px;
   padding: 4px 0 4px 8px;
@@ -818,6 +825,7 @@ footer .line button {
 }
 #waterLossList th button {
   min-height: 44px;
+  white-space: nowrap;
   font-weight: 600;
 }
 .water-share b {
@@ -858,7 +866,8 @@ body:not(.us) #map.plain .leaflet-weather-pane {
   #dams.chosen [role] + small {
     display: none;
   }
-  #waterloss > div,
+  #waterloss table,
+  #waterloss.chosen > div,
   #waterloss.chosen > button + small {
     display: none;
   }
