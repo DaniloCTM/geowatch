@@ -382,6 +382,37 @@ test("recurring polls exclude warmup and measure each source separately", async 
   assert.equal(staggered.synthetic.latePolls, 0);
 });
 
+test("only eligible warnings take slots from the oldest jobs", async () => {
+  const { db, env, batches } = harness();
+  try {
+    db.exec("DELETE FROM sources WHERE id NOT IN ('alert','usalert')");
+    const add = db.prepare(
+      "INSERT INTO sources(id,interval_s,max_age_s,due) VALUES(?,300,900,?)",
+    );
+    for (let i = 0; i < 500; i++) add.run("source-" + i, i);
+    for (const [condition, expected] of [
+      ["due=1000", ["alert", "usalert"]],
+      ["due=1000,enabled=(id='usalert')", ["usalert"]],
+      ["due=1000+(id='usalert')", ["alert"]],
+      ["due=1000,lease_until=1001", []],
+    ]) {
+      batches.length = 0;
+      db.exec("UPDATE sources SET enabled=1,lease_until=0");
+      db.exec("UPDATE sources SET " + condition + " WHERE id IN ('alert','usalert')");
+      await schedule(env, 1000);
+      const ids = batches.flat().map(({ id }) => id);
+      assert.deepEqual(ids.slice(0, expected.length).sort(), expected);
+      assert.equal(ids.length, 400);
+      assert.deepEqual(new Set(ids), new Set([
+        ...expected,
+        ...Array.from({ length: 400 - expected.length }, (_, i) => "source-" + i),
+      ]));
+    }
+  } finally {
+    db.close();
+  }
+});
+
 test("recurring overload accounts for every dispatch within the minute cap", async () => {
   const { feeds, synthetic, polls, peakPerMinute } = await benchmark(2904);
   assert.equal(peakPerMinute, 400);
@@ -391,6 +422,13 @@ test("recurring overload accounts for every dispatch within the minute cap", asy
     0,
   );
   assert.equal(registered + synthetic.polls, polls);
+  for (const id of ["alert", "usalert"]) {
+    assert.equal(feeds[id].polls, 30);
+    assert.equal(feeds[id].maxGapSeconds, 120);
+    assert.equal(feeds[id].latePolls, 0);
+  }
+  assert.equal(synthetic.unavailableSourceMinutes, 0);
+  assert.ok(synthetic.p95GapSeconds <= 480);
   assert.ok(synthetic.latePolls > 0);
   assert.ok(synthetic.p95GapSeconds > synthetic.targetSeconds);
   assert.ok(synthetic.maxGapSeconds >= synthetic.p95GapSeconds);

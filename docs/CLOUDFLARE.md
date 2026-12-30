@@ -151,7 +151,11 @@ In Cloudflare Workers Logs for Geowatch, filter structured logs by `event` for `
 
 ## Scaling to more providers
 
-The scheduler caps dispatch at 400 jobs per minute. At 2,904 sources a five-minute target would require at least 581 starts per minute before retries. Current settings cannot sustain that rate. Use shared feeds for providers on the same platform. Benchmark CPU time, memory, downstream request limits and wall time before raising concurrency. Isolate slow hosts, apply per-origin rate limits and jitter new rows across an interval. Keep alerts on a separate priority queue if traffic grows. Measure actual service time and queue age. Establish failure and cost alerts before enabling a large group.
+The scheduler caps dispatch at 400 jobs per minute. The Brazilian and US warning feeds (`alert` and `usalert`) have equal priority when due. They take up to two slots in the first batch. Disabled feeds, active leases, and retry delays still apply. The other 398 to 400 slots go to the oldest due jobs, with ID breaking ties. No slots sit idle waiting for a warning. This protects the two-minute dispatch target under load. Queue latency, fetch time and failures can still delay publication. Notification processing and email limits are unchanged.
+
+In the 2,904-source benchmark, both warning feeds now complete 30 polls per simulated hour, up from 15 and 12. The synthetic sources keep an eight-minute 95th percentile interval.
+
+At 2,904 sources a five-minute target would require at least 581 starts per minute before retries. Current settings cannot sustain that rate. Use shared feeds for providers on the same platform. Benchmark CPU time, memory, downstream request limits and wall time before raising concurrency. Isolate slow hosts, apply per-origin rate limits and jitter new rows across an interval. Keep alerts on a separate priority queue if traffic grows. Measure actual service time and queue age. Establish failure and cost alerts before enabling a large group.
 
 For a new provider verify access and reuse terms, an authoritative URL, timestamps, unit of measurement, geography and the expected update cadence. Prefer a documented structured feed. Add an allowlisted adapter and fixtures for zero, missing, stale, malformed and duplicate responses. Only then add a D1 migration and a display policy. Never derive outage counts from arbitrary page numbers, login pages, a blocked map or an empty response. Recheck source terms and coverage periodically.
 
