@@ -5469,8 +5469,8 @@
         ) +
         ": " +
         t(
-          "volumes de 2025 que a Cesan informou ao SINISA, o sistema federal de saneamento, para as sete cidades da Grande Vitória. É um dado anual, não uma leitura ao vivo. Contornos do IBGE.",
-          "volumes for 2025 that the utility Cesan reported to SINISA, the federal sanitation information system, for the seven cities of Greater Vitória. They are yearly figures, not a live reading. Outlines from IBGE.",
+          "volumes de 2025 informados ao SINISA, o sistema federal de saneamento, pela Cesan (sete cidades da Grande Vitória) e por Sabesp e SAESA (sete cidades do Grande ABC). É um dado anual, não uma leitura ao vivo. Contornos do IBGE.",
+          "volumes for 2025 reported to SINISA, the federal sanitation information system, by Cesan (seven cities of Greater Vitória) and by Sabesp and SAESA (seven cities of Grande ABC). They are yearly figures, not a live reading. Outlines from IBGE.",
         ) +
         "</p><p>" +
         ext(

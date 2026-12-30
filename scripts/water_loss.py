@@ -51,6 +51,22 @@ REGIONS = [
             },
         },
     ),
+    dict(
+        place=["no Grande ABC", "in Grande ABC"],
+        cities={
+            "Sabesp": {
+                "3513801": "Diadema",
+                "3529401": "Mauá",
+                "3543303": "Ribeirão Pires",
+                "3544103": "Rio Grande da Serra",
+                "3547809": "Santo André",
+                "3548708": "São Bernardo do Campo",
+            },
+            "SAESA": {
+                "3548807": "São Caetano do Sul",
+            },
+        },
+    ),
 ]
 # 1,000 m³ a year: produced, treated, disinfected only, bought, passed on,
 # authorized but not billed, used by customers. The last one counts connections.
@@ -143,6 +159,47 @@ def city(code, name, utility, volumes, ratios):
     )
 
 
+def inside_ring(point, ring):
+    lat, lng = point
+    odd = False
+    for (y, x), (v, u) in zip(ring, ring[-1:] + ring[:-1]):
+        if (y > lat) != (v > lat) and lng < (u - x) * (lat - y) / (v - y) + x:
+            odd = not odd
+    return odd
+
+
+def edge_distance(point, ring):
+    py, px = point
+    best = float("inf")
+    for (ay, ax), (by, bx) in zip(ring, ring[1:] + ring[:1]):
+        dy, dx = by - ay, bx - ax
+        span = dy * dy + dx * dx
+        t = max(0.0, min(1.0, ((py - ay) * dy + (px - ax) * dx) / span)) if span else 0.0
+        dist = (py - (ay + t * dy)) ** 2 + (px - (ax + t * dx)) ** 2
+        if dist < best:
+            best = dist
+    return best
+
+
+def interior_point(ring):
+    ys = [p[0] for p in ring]
+    xs = [p[1] for p in ring]
+    y0, y1, x0, x1 = min(ys), max(ys), min(xs), max(xs)
+    best = None
+    for iy in range(1, 26):
+        y = y0 + (y1 - y0) * iy / 26
+        for ix in range(1, 26):
+            x = x0 + (x1 - x0) * ix / 26
+            pt = (y, x)
+            if inside_ring(pt, ring):
+                score = edge_distance(pt, ring)
+                if best is None or score > best[0]:
+                    best = (score, pt)
+    if best is None:
+        raise ValueError("no interior label point found")
+    return [round(best[1][0], 4), round(best[1][1], 4)]
+
+
 def outline(mesh):
     """Keep the mainland rings, as latitude and longitude, and a point for the label."""
     geometry = mesh["features"][0]["geometry"]
@@ -159,6 +216,9 @@ def outline(mesh):
         round(sum((a[i] + b[i]) * (a[0] * b[1] - b[0] * a[1]) for a, b in pairs) / total, 4)
         for i in (0, 1)
     ]
+    if not inside_ring(middle, largest):
+        # A crescent-shaped city (such as Santo André) can have its centroid in a neighbor.
+        middle = interior_point(largest)
     return dict(at=middle, rings=[[[round(y, 4), round(x, 4)] for y, x in ring] for ring in rings])
 
 

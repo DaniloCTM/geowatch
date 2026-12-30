@@ -7892,10 +7892,30 @@ test("the bundled water loss gives both percentages and keeps the doubtful city 
   const { color, describe, label, parse, table } = await waterLossModule(),
     body = await (await request("water-loss-br.json")).json(),
     { year, regions } = parse(body),
-    [{ place, rows }] = regions,
+    [{ place, rows }, abc] = regions,
     data = { year, rows },
     en = (_, e) => e,
     byName = Object.fromEntries(data.rows.map((row) => [row.name, row]));
+  assert.equal(regions.length, 2);
+  assert.equal(en(...abc.place), "in Grande ABC");
+  assert.deepEqual(
+    Array.from(abc.rows, (row) => row.name),
+    [
+      "Diadema",
+      "São Bernardo do Campo",
+      "Mauá",
+      "Santo André",
+      "Rio Grande da Serra",
+      "Ribeirão Pires",
+      "São Caetano do Sul",
+    ],
+  );
+  const abcByName = Object.fromEntries(abc.rows.map((row) => [row.name, row]));
+  assert.deepEqual([abcByName["São Bernardo do Campo"].published, abcByName["São Bernardo do Campo"].stays], [24.5, 38.1]);
+  assert.deepEqual([abcByName["Rio Grande da Serra"].published, abcByName["Rio Grande da Serra"].stays], [15.4, 25.8]);
+  assert.equal(abcByName["São Caetano do Sul"].utility, "SAESA");
+  assert.equal(abcByName["Santo André"].utility, "Sabesp");
+  assert(!abc.rows.some((row) => row.untreated));
   assert.deepEqual(
     Array.from(data.rows, (row) => row.name),
     ["Cariacica", "Viana", "Fundão", "Guarapari", "Vitória", "Vila Velha", "Serra"],
@@ -7929,27 +7949,20 @@ test("the bundled water loss gives both percentages and keeps the doubtful city 
   ])
     assert.throws(() => parse({ ...body, regions: [{ place, rows: [{ ...first, ...wrong }] }] }), /Unreadable/);
 });
-test("a second region keeps its own order, utilities and title, and the panel follows the map", async () => {
-  const { caution, nearest, parse } = await waterLossModule(),
+test("the bundled regions keep their own order, utilities and title, and the panel follows the map", async () => {
+  const { caution, nearest, parse, together } = await waterLossModule(),
     body = await (await request("water-loss-br.json")).json(),
-    [here] = body.regions,
-    move = (row, i) => ({
-      ...row,
-      utility: i ? "Other" : "Local",
-      at: [row.at[0] - 3, row.at[1] - 6],
-      rings: row.rings.map((ring) => ring.map(([y, x]) => [y - 3, x - 6])),
-    }),
-    { regions } = parse({ ...body, regions: [here, { place: ["ali", "there"], rows: here.rows.map(move).reverse() }] }),
+    { regions } = parse(body),
     en = (_, e) => e;
   assert.equal(regions.length, 2);
-  assert.deepEqual(
-    Array.from(regions[1].rows, (row) => row.name),
-    Array.from(regions[0].rows, (row) => row.name),
-  );
   assert.equal(nearest(regions, { lat: -20.3, lng: -40.4 }), regions[0]);
-  assert.equal(nearest(regions, { lat: -23, lng: -46 }), regions[1]);
+  assert.equal(nearest(regions, { lat: -23.66, lng: -46.53 }), regions[1]);
   assert.match(caution(regions[0].rows, en), /by Cesan, not a live/);
-  assert.match(caution(regions[1].rows, en), /by Local, Other, not a live/);
+  assert.match(caution(regions[1].rows, en), /by Sabesp, SAESA, not a live/);
+  assert.match(
+    together(regions[1].rows, en),
+    /^Together, the 7 cities lose 36\.0% of the water that stays in them: 100 of 278 million m³ a year\..* is counted in\.$/,
+  );
 });
 test("the cities together lose the same share wherever a shared pipe is counted", async () => {
   const { parse, together } = await waterLossModule(),
@@ -7969,10 +7982,13 @@ test("the cities together lose the same share wherever a shared pipe is counted"
 });
 test("a click on the water loss map finds the city under it", async () => {
   const { inside } = await waterLossModule(),
-    [{ rows }] = (await (await request("water-loss-br.json")).json()).regions,
+    regions = (await (await request("water-loss-br.json")).json()).regions,
+    rows = regions.flatMap(({ rows }) => rows),
     at = (lat, lng) => rows.filter((row) => inside(row, { lat, lng })).map((row) => row.name);
   assert.deepEqual(at(-20.2632, -40.4165), ["Cariacica"]);
   assert.deepEqual(at(-20.6772, -40.5093), ["Guarapari"]);
+  assert.deepEqual(at(-23.6263, -46.5662), ["São Caetano do Sul"]);
+  assert.deepEqual(at(-23.6624, -46.5228), ["Santo André"]);
   assert.deepEqual(at(-20.3, -40.1), []);
   for (const row of rows) assert(inside(row, { lat: row.at[0], lng: row.at[1] }), row.name);
 });
