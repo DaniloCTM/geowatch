@@ -7996,9 +7996,12 @@ test("the water loss panel retries, selects a city, escapes names and stops when
   const element = () => ({
       children: Array.from({ length: 7 }, () => ({ textContent: "" })),
       link: { textContent: "" },
+      picker: { setAttribute() {} },
       classList: { toggle() {} },
       isConnected: true,
-      querySelector() {
+      querySelector(query) {
+        if (query === "select") return this.picker;
+        if (query === "label strong") return this.children[0];
         return this.link;
       },
       remove() {
@@ -8101,8 +8104,16 @@ test("the water loss panel retries, selects a city, escapes names and stops when
   center = { lat: 60, lng: 60 };
   events.moveend();
   assert.equal(node.children[0].textContent, "Water loss far away");
+  assert.equal(node.picker.selectedIndex, 1);
+  assert.match(node.picker.innerHTML, /Water loss here.*Water loss far away/);
   assert.equal(node.children[3].textContent, "", "the city chosen in the other region is let go");
   assert.equal(styles.at(-1).weight, 1.5);
+  node.picker.selectedIndex = 0;
+  node.picker.onchange();
+  assert.equal(fits, 1);
+  assert.equal(node.children[0].textContent, "Water loss here");
+  events.moveend();
+  assert.equal(node.picker.selectedIndex, 1);
   events.click({ latlng: { lat: 5, lng: 5 } });
   assert.equal(node.children[0].textContent, "Water loss here");
   assert(!dialogs[0][1].includes("<img") && dialogs[0][1].includes("&lt;img"));
