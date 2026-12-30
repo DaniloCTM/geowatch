@@ -1,7 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { harness } from "./poll-harness.mjs";
+import { benchmark } from "./poll-benchmark.mjs";
 import {
   schedule,
   pollOne,
@@ -13,56 +14,6 @@ import {
 import preview from "../worker/index.js";
 import { collect, origins, usOrigins } from "../worker/cloud.mjs";
 
-function harness() {
-  const db = new DatabaseSync(":memory:");
-  for (const name of [
-    "0001_sources",
-    "0007_feed_history",
-    "0008_fire_perimeters",
-    "0009_earthquakes",
-  ])
-    db.exec(readFileSync("cloudflare/migrations/" + name + ".sql", "utf8"));
-  db.exec(readFileSync("cloudflare/migrations/0010_rain.sql", "utf8"));
-  const batches = [],
-    store = new Map();
-  const env = {
-    DB: {
-      prepare(sql) {
-        const statement = db.prepare(sql);
-        return {
-          bind(...params) {
-            return {
-              first: () => statement.get(...params),
-              run: () => ({ meta: statement.run(...params) }),
-              all: () => ({ results: statement.all(...params) }),
-            };
-          },
-        };
-      },
-    },
-    POLL: {
-      sendBatch: async (list) =>
-        batches.push(
-          list.flatMap((m) => {
-            assert.ok(m.body.length <= 3);
-            return m.body;
-          }),
-        ),
-    },
-    SNAPSHOTS: {
-      delete: (key) => store.delete(key),
-      put: (key, v) => store.set(key, v),
-      get: (key) =>
-        store.has(key)
-          ? {
-              json: () => JSON.parse(store.get(key)),
-              text: () => store.get(key),
-            }
-          : null,
-    },
-  };
-  return { db, env, batches, store };
-}
 test("D1 registry covers every feed once even on overlapping cron ticks", async () => {
   const { env, batches } = harness();
   await Promise.all([schedule(env, 1000), schedule(env, 1000)]);
@@ -409,6 +360,42 @@ test("2,904 simulated due rows are drained in bounded batches without network ac
   assert.equal(new Set(batches.flat().map((b) => b.id)).size, 2904);
 });
 
+test("recurring polls exclude warmup and measure each source separately", async () => {
+  const baseline = await benchmark(0);
+  assert.equal(baseline.synthetic.p95GapSeconds, null);
+  assert.equal(baseline.synthetic.maxGapSeconds, null);
+  assert.equal(baseline.feeds.rain, undefined);
+  for (const id of ["alert", "usalert"]) {
+    assert.deepEqual(baseline.feeds[id], {
+      targetSeconds: 120,
+      polls: 30,
+      latePolls: 0,
+      unavailableSourceMinutes: 0,
+      p95GapSeconds: 120,
+      maxGapSeconds: 120,
+    });
+  }
+  const staggered = await benchmark(5);
+  assert.equal(staggered.polls - baseline.polls, 60);
+  assert.equal(staggered.synthetic.polls, 60);
+  assert.equal(staggered.synthetic.p95GapSeconds, 300);
+  assert.equal(staggered.synthetic.latePolls, 0);
+});
+
+test("recurring overload accounts for every dispatch within the minute cap", async () => {
+  const { feeds, synthetic, polls, peakPerMinute } = await benchmark(2904);
+  assert.equal(peakPerMinute, 400);
+  assert.equal(polls, 60 * 400);
+  const registered = Object.values(feeds).reduce(
+    (sum, row) => sum + row.polls,
+    0,
+  );
+  assert.equal(registered + synthetic.polls, polls);
+  assert.ok(synthetic.latePolls > 0);
+  assert.ok(synthetic.p95GapSeconds > synthetic.targetSeconds);
+  assert.ok(synthetic.maxGapSeconds >= synthetic.p95GapSeconds);
+});
+
 import { deliverAlert } from "../cloudflare/email.mjs";
 test("Cloudflare email stays disabled and consumes at most the allocated slots", async () => {
   const { env, db } = harness();
@@ -558,9 +545,6 @@ test("fall back only on confirmed Cloudflare quota rejection or allocated cycle 
 
 test("delayed station snapshots last 24 hours, then expose only the last successful time", async () => {
   const { env, db, store } = harness();
-  db.exec(
-    readFileSync("cloudflare/migrations/0006_river_retention.sql", "utf8"),
-  );
   for (const id of ["river", "usriver", "usrivermore"]) {
     store.set(id, JSON.stringify({ at: 999000, rows: [{ id }] }));
     db.prepare(

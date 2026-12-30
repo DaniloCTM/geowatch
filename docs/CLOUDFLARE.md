@@ -155,6 +155,14 @@ The scheduler caps dispatch at 400 jobs per minute. At 2,904 sources a five-minu
 
 For a new provider verify access and reuse terms, an authoritative URL, timestamps, unit of measurement, geography and the expected update cadence. Prefer a documented structured feed. Add an allowlisted adapter and fixtures for zero, missing, stale, malformed and duplicate responses. Only then add a D1 migration and a display policy. Never derive outage counts from arbitrary page numbers, login pages, a blocked map or an empty response. Recheck source terms and coverage periodically.
 
+### Benchmark recurring polls offline
+
+Run `npm run benchmark:poll` with Node.js 24. The [benchmark](../scripts/poll-benchmark.mjs) runs the scheduler and poller against the enabled registry with 0, 1,000, 2,000 and 2,904 extra synthetic sources. Each extra source is due every five minutes. First polls are staggered across five minutes. Each scenario starts with a new in-memory database, warms up for 30 simulated minutes and measures the next 60. The table counts completed polls, including polls that returned no warnings.
+
+For per-feed results, run `npm run --silent benchmark:poll -- --json`. A gap is the time between two polls of the same source. Count it when it ends, even if it began during warmup. A late poll exceeds its target interval. The synthetic p95 pools these gaps across the extra sources using the nearest rank. Missing gap statistics are null. Each minute after dispatch, a source with no publication or one at or beyond its age limit adds one unavailable source-minute.
+
+The benchmark assumes instant successful consumers and makes no provider requests. Source IDs break ties. Use the same IDs when comparing policies. Queue latency, provider failures, notification delivery and Cloudflare costs are outside this model.
+
 ## Storage and request costs
 
 Steady state is one current object per alert feed plus recently opened station reports. R2 holds neither the map tiles nor an archive of each poll. The first 13 current payloads totaled about 7.4 MB. The perimeter snapshot added later was 3 KB in December and 71 KB in a simulation of 10 August 2026. Its adapter stops adding outlines and reasons at 110 KB, so the stored object never exceeds that by more than its small envelope. This sample can grow with the number and size of incidents. An R2 lifecycle rule can remove an abandoned object after two days, even if it is still referenced. The application rejects stale data much sooner.
